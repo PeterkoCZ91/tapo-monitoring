@@ -82,6 +82,15 @@ The desired-state comparison validates hardware state against policy every contr
 | `firmware.auto_upgrade.enabled` | `warning` | Firmware auto-upgrade matches `firmware_auto_upgrade` (opt-in, report only — never written). |
 | `light.night_vision.mode` | `warning` | Night-vision mode is the expected one (see below). Report only — never written by the twin. |
 
+**White lamp in bad weather.** A software `light_trigger` can carry `weather: veto`. The control
+pass refreshes the weather (at most every `weather.poll_interval`, 15 minutes by default, with
+`weather.precip_threshold`; fog counts as wet) and an event only reads the result, so a slow
+weather service never delays an alert. While the weather source reports rain, snow or fog, and
+for the weather `clear_delay` after the last time it did, the lamp is not lit and the journal says `light_trigger: white lamp for <camera> not lit (<type> event): rain,
+snow or fog`. It needs `location.lat` and `location.lon` (the config is refused without them); a camera in `mode: firmware` cannot be vetoed
+(the camera lights the lamp itself) and the combination is rejected. Pair it with `types: [person]`
+so insects and bare motion never reach the lamp.
+
 **Night-vision mode.** A camera with no enabled `light_trigger` and no `night_vision:` key is
 expected to sit in plain IR (`inf_night_vision`): white light only when something lights
 it. With a firmware `light_trigger` the expectation follows the planned mode (smart inside

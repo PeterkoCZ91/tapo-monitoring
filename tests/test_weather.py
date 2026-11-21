@@ -114,3 +114,11 @@ def test_clear_air_and_missing_fields_are_dry():
 def test_fog_condition_can_be_switched_off():
     assert weather.parse_precip({"current": {"weather_code": 45, "visibility": 100}},
                                 fog_visibility=0) is False
+
+
+def test_wet_hold_stays_wet_for_the_clear_delay():
+    hold = weather.WetHold()
+    assert hold.update(1000, False, 600) is False
+    assert hold.update(1100, True, 600) is True
+    assert hold.update(1500, False, 600) is True
+    assert hold.update(1700, False, 600) is False

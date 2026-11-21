@@ -338,7 +338,7 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                 burst_sent=None, open_burst=None,
                 send_alert=None, scene_alert=None, hold_archive=None,
                 trigger_whitelamp=camera.trigger_whitelamp, event_seen=None,
-                hold_unscored=False):
+                hold_unscored=False, lamp_veto=None):
     """Poll one camera once and alert on new detections. Returns the new watermark.
 
     ``mute`` polls and advances the watermark but skips all grabbing/scoring/alerting.
@@ -426,7 +426,16 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
             if lt.window is None or scheduling.in_clock_window(
                 lt.window, datetime.fromtimestamp(now)
             ):
-                if trigger_whitelamp is not None:
+                try:
+                    veto = lamp_veto() if lamp_veto is not None else None
+                except Exception as exc:  # noqa: BLE001 - a lamp nicety must never stop an alert
+                    log.warning("light_trigger: weather veto failed for %s (%s); lighting the lamp",
+                                cfg.name, type(exc).__name__)
+                    veto = None
+                if veto:
+                    log.info("light_trigger: white lamp for %s not lit (%s event): %s",
+                             cfg.name, etype, veto)
+                elif trigger_whitelamp is not None:
                     force_time = getattr(cfg, "whitelamp_force_time", None)
                     lamp_triggered = False
                     if force_time is not None:

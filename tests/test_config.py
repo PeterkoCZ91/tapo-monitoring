@@ -1765,3 +1765,30 @@ def test_sleeps_helper():
     assert cfg.sleeps(cam(["batterywake"])) is True
     assert cfg.sleeps(cam(["hubpoll"])) is True
     assert cfg.sleeps(cam(["getevents"])) is False
+
+
+def test_light_trigger_weather_defaults_off_and_accepts_veto():
+    base = {"name": "a", "host": "203.0.113.10"}
+    off = cfg.load_config_from_dict({"cameras": [dict(base, light_trigger="00:30-04:30")]})
+    assert off.cameras[0].light_trigger.weather == "off"
+    on = cfg.load_config_from_dict({"location": {"lat": 50.0, "lon": 15.0}, "cameras": [dict(
+        base, light_trigger={"window": "00:30-04:30", "weather": "veto"})]})
+    assert on.cameras[0].light_trigger.weather == "veto"
+    yaml_off = cfg.load_config_from_dict({"cameras": [dict(
+        base, light_trigger={"window": "00:30-04:30", "weather": False})]})
+    assert yaml_off.cameras[0].light_trigger.weather == "off"      # a bare `off` in YAML
+
+
+def test_light_trigger_weather_veto_needs_a_location():
+    cam = {"name": "a", "host": "203.0.113.10",
+           "light_trigger": {"window": "00:30-04:30", "weather": "veto"}}
+    with pytest.raises(cfg.ConfigError, match="location"):
+        cfg.load_config_from_dict({"cameras": [cam]})
+
+
+def test_light_trigger_weather_veto_needs_software_mode_and_a_known_value():
+    base = {"name": "a", "host": "203.0.113.10"}
+    for light in ({"window": "00:30-04:30", "mode": "firmware", "weather": "veto"},
+                  {"window": "00:30-04:30", "weather": "sometimes"}):
+        with pytest.raises(cfg.ConfigError):
+            cfg.load_config_from_dict({"cameras": [dict(base, light_trigger=light)]})

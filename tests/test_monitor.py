@@ -1616,3 +1616,46 @@ def test_live_vehicle_respects_its_cooldown(monkeypatch):
         can_alert=lambda etype, event=None: etype != "vehicle")
     assert "vehicle" not in [etype for _cap, etype in sent]
     assert ("vehicle", "cooldown") in audits
+
+
+def _lamp_cfg(**light):
+    return config.load_config_from_dict({"location": {"lat": 50.0, "lon": 15.0}, "cameras": [{
+        "name": "a", "host": "203.0.113.10",
+        "light_trigger": {"window": "00:30-04:30", "types": ["person"], **light},
+    }]}).cameras[0]
+
+
+def _poll_with_veto(veto):
+    from datetime import datetime
+    triggered = []
+
+    class Cam:
+        def getEvents(self):
+            return [_person_event(100)]
+
+    monitor.run_monitor(
+        Cam(), _lamp_cfg(weather="veto"), 0, now=datetime(2026, 1, 1, 2, 0).timestamp(),
+        groq_key="", telegram_token="", telegram_chat="",
+        snapshot=lambda *a: None, time_str=lambda e: "t",
+        trigger_whitelamp=lambda cam: triggered.append(cam) or True, lamp_veto=veto,
+    )
+    return triggered
+
+
+def test_weather_veto_keeps_the_lamp_dark_and_says_why(caplog):
+    caplog.set_level("INFO")
+    assert _poll_with_veto(lambda: "rain, snow or fog") == []
+    assert "white lamp for a not lit (person event): rain, snow or fog" in caplog.text
+
+
+def test_no_veto_still_lights_the_lamp():
+    assert len(_poll_with_veto(lambda: None)) == 1
+
+
+def test_a_failing_veto_never_stops_the_lamp_or_the_alert(caplog):
+    caplog.set_level("INFO")
+
+    def broken():
+        raise RuntimeError("cache unreadable")
+    assert len(_poll_with_veto(broken)) == 1
+    assert "weather veto failed for a (RuntimeError); lighting the lamp" in caplog.text

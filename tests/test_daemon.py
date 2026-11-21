@@ -9082,3 +9082,44 @@ def test_record_light_states_writes_transitions_to_the_ledger_and_survives_error
 
     daemon._record_light_states(SimpleNamespace(event_ledger=Broken()), "cam",
                                 _light_entry("a", 0), _light_entry("b", 1), 1.0)
+
+
+def test_lamp_veto_is_read_only_and_follows_the_hold(monkeypatch):
+    from tapo_monitor import config as cfgmod
+    from tapo_monitor import daemon, weather
+    daemon._LAMP_WET.clear()
+    app = cfgmod.load_config_from_dict({
+        "location": {"lat": 50.0, "lon": 15.0, "tz": "Europe/Prague"},
+        "cameras": [{"name": "a", "host": "203.0.113.10",
+                     "weather": {"clear_delay": 600},
+                     "light_trigger": {"window": "00:30-04:30", "weather": "veto"}},
+                    {"name": "b", "host": "203.0.113.11",
+                     "light_trigger": {"window": "00:30-04:30"}}]})
+
+    def no_fetch(*a, **k):
+        raise AssertionError("the event path must not fetch the weather")
+    monkeypatch.setattr(weather, "is_raining_now", no_fetch)
+    assert daemon._lamp_veto(app, app.cameras[1], 1000) is None
+    assert daemon._lamp_veto(app, app.cameras[0], 1000)() is None       # nothing seen yet
+    daemon._LAMP_WET["a"] = weather.WetHold()
+    daemon._LAMP_WET["a"].update(1000, True, 600)
+    assert daemon._lamp_veto(app, app.cameras[0], 1300)() == "rain, snow or fog"
+    assert daemon._lamp_veto(app, app.cameras[0], 1700)() is None
+
+
+def test_control_pass_feeds_the_lamp_hold_from_the_weather():
+    from tapo_monitor import config as cfgmod
+    from tapo_monitor import daemon
+    daemon._LAMP_WET.clear()
+    app = cfgmod.load_config_from_dict({
+        "location": {"lat": 50.0, "lon": 15.0, "tz": "Europe/Prague"},
+        "cameras": [{"name": "a", "host": "203.0.113.10",
+                     "light_trigger": {"window": "00:30-04:30", "weather": "veto"}}]})
+    calls = []
+
+    def raining(now, *, threshold, poll_interval):
+        calls.append(now)
+        return True
+    daemon.run_once(app, now=5000, connect=lambda cfg: (None, "offline"),
+                    is_night=lambda: True, is_raining=raining)
+    assert calls and daemon._LAMP_WET["a"].held(5100, 1800)

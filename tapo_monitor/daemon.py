@@ -994,6 +994,14 @@ def run_once(app: AppConfig, now=None, connect=None, is_night=None, is_raining=N
                 threshold=cfg.weather.precip_threshold,
                 poll_interval=cfg.weather.poll_interval,
             )
+        lt = cfg.light_trigger
+        if lt.enabled and lt.weather == "veto":
+            # The lamp veto only reads this; the weather is fetched here, never in the event path.
+            wet = rain_active or is_raining(
+                now, threshold=cfg.weather.precip_threshold,
+                poll_interval=cfg.weather.poll_interval)
+            _LAMP_WET.setdefault(cfg.name, weather.WetHold()).update(
+                now, wet, cfg.weather.clear_delay)
         plan = plan_camera(cfg, effective_night(cfg, night), rain_active,
                            datetime.fromtimestamp(now))
         plans[cfg.name] = plan
@@ -2583,10 +2591,32 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
             mute=camera_muted(cfg, night, now),
             hold_unscored=holds_unscored(cfg, night),
             trigger_whitelamp=camera.trigger_whitelamp,
+            lamp_veto=_lamp_veto(app, cfg, now),
             **seen_kw,
         )
         state.last_seen[cfg.name] = watermark
     return state.last_seen
+
+
+_LAMP_WET: dict = {}
+
+
+def _lamp_veto(app, cfg, now):
+    """A callable giving the reason the lamp must stay dark, or None. None without a veto.
+
+    Read-only: the control pass keeps the per-camera hold fresh, so an event never waits for
+    the weather service.
+    """
+    lt = cfg.light_trigger
+    if not (lt.enabled and lt.weather == "veto"):
+        return None
+
+    def veto():
+        hold = _LAMP_WET.get(cfg.name)
+        if hold is not None and hold.held(now, cfg.weather.clear_delay):
+            return "rain, snow or fog"
+        return None
+    return veto
 
 
 def _default_hub_frame(cfg: CameraConfig):

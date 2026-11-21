@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- `light_trigger.weather: veto` (software mode only): the white lamp stays dark while it rains,
+  snows or is foggy, and for the weather `clear_delay` after, because the lamp then only lights
+  falling drops. The control pass fetches the weather and an event only reads it, so a slow weather
+  service never delays an alert; a failing veto lights the lamp. It needs `location:` (refused
+  without coordinates). Each refusal is
+  logged as `light_trigger: white lamp for <camera> not lit (<type> event): rain, snow or fog`.
 - `tapo-monitor report --summarize` now also prints a suggested `event_profile` row (each
   `events_1` bit seen, with the name the default table gives it or `?` when it needs
   confirming in the app, and the `alarm_type` it came with), the getters the camera

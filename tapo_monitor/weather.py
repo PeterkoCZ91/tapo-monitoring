@@ -217,3 +217,19 @@ def is_raining_now(now, threshold=PRECIP_THRESHOLD, poll_interval=POLL_INTERVAL,
     _fail_until.pop(cache_path, None)
     write_cache(now, raining, cache_path)
     return raining
+
+
+class WetHold:
+    """Wet now, or wet within ``clear_delay`` seconds. One per camera; pure apart from state."""
+
+    def __init__(self):
+        self.last_wet = None
+
+    def update(self, now, wet, clear_delay=CLEAR_DELAY):
+        if wet:
+            self.last_wet = now
+        return self.held(now, clear_delay)
+
+    def held(self, now, clear_delay=CLEAR_DELAY):
+        """Read-only: is the hold still on? Never fetches anything."""
+        return self.last_wet is not None and (now - self.last_wet) < clear_delay

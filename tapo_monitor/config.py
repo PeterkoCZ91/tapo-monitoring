@@ -33,6 +33,7 @@ SMARTTRACK_KINDS = {"people", "vehicle", "pet", "baby"}
 SNAPSHOT_SOURCES = {"rtsp", "sd"}
 LIGHT_TRIGGER_TYPES = {"person", "motion", "pet", "tamper", "vehicle"}
 LIGHT_TRIGGER_MODES = ("software", "firmware")
+LIGHT_TRIGGER_WEATHER = ("off", "veto")
 HOLD_EXPIRY_POLICIES = {"off", "observe", "send"}
 FEATURE_MODES = {"enforce", "observe"}
 SD_FRAME_PICKS = {"sharpest", "largest", "tallest"}
@@ -247,6 +248,11 @@ class LightTriggerConfig:
     # the event by ~20 s, so a passer-by is usually gone). "firmware": inside the window
     # the camera runs smart night vision and lights the lamp itself on detection.
     mode: str = "software"
+    # "veto": while it rains, snows or is foggy (and for the weather ``clear_delay`` after) the
+    # software trigger does not light the lamp, because the lamp then only lights falling
+    # drops. Needs ``location:``; without coordinates the weather is unknown and nothing is
+    # vetoed. Software mode only (the firmware lights the lamp itself).
+    weather: str = "off"
 
 
 @dataclass
@@ -1295,8 +1301,17 @@ def _light_trigger(data, where):
         if mode not in LIGHT_TRIGGER_MODES:
             raise ConfigError(f"{where}: 'light_trigger.mode' must be one of "
                               f"{', '.join(LIGHT_TRIGGER_MODES)}")
+        weather_mode = data.get("weather", "off")
+        if weather_mode is False or weather_mode is None:   # YAML 1.1 reads a bare `off` as False
+            weather_mode = "off"
+        if weather_mode not in LIGHT_TRIGGER_WEATHER:
+            raise ConfigError(f"{where}: 'light_trigger.weather' must be one of "
+                              f"{', '.join(LIGHT_TRIGGER_WEATHER)}")
+        if weather_mode == "veto" and mode != "software":
+            raise ConfigError(f"{where}: 'light_trigger.weather: veto' needs mode: software "
+                              "(in firmware mode the camera lights the lamp itself)")
         return LightTriggerConfig(enabled=enabled, window=window, types=tuple(raw_types),
-                                  mode=mode)
+                                  mode=mode, weather=weather_mode)
     raise ConfigError(f"{where}: 'light_trigger' must be a string or mapping")
 
 
@@ -1907,6 +1922,11 @@ def load_config_from_dict(data) -> AppConfig:
 
     loc = data.get("location") or {}
     location = Location(lat=loc.get("lat"), lon=loc.get("lon"), tz=loc.get("tz"))
+    if location.lat is None or location.lon is None:
+        for cam in cameras:
+            if cam.light_trigger.enabled and cam.light_trigger.weather == "veto":
+                raise ConfigError(f"camera {cam.name!r}: 'light_trigger.weather: veto' needs "
+                                  "location.lat and location.lon")
 
     alerts_raw = _section(data, "alerts")
     alerts = AlertsConfig(
