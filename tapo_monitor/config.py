@@ -316,6 +316,10 @@ class CameraConfig:
     rtsp_user_env: str | None = None
     rtsp_password_env: str | None = None
     rtsp_port: int = 554
+    # Opt-in "tcp" drops the ICMP probe from the main loop (no CAP_NET_RAW needed)
+    # and uses a TCP connect to the camera API port instead. Default "ping"
+    # keeps today's behavior.
+    reachability: str = "ping"
     rtsp_stream: str = "stream1"
     # Grab only a keyframe for the alert photo (``-skip_frame nokey``): a stream joined
     # mid-GOP otherwise yields a flat gray first frame. On by default for source reolink.
@@ -1487,6 +1491,8 @@ def _camera(data, index):
     camera_order = tuple(item.strip() for item in raw_camera_order)
     if len(set(camera_order)) != len(camera_order):
         raise ConfigError(f"{where}: 'coordinator.camera_order' must not contain duplicates")
+    reachability = _check_enum(data.get("reachability", "ping"),
+                               {"ping", "tcp"}, "reachability", where)
     try:
         rtsp_port = int(data.get("rtsp_port", 554))
     except (TypeError, ValueError):
@@ -1777,6 +1783,7 @@ def _camera(data, index):
         rtsp_user_env=data.get("rtsp_user_env"),
         rtsp_password_env=data.get("rtsp_password_env"),
         rtsp_port=rtsp_port,
+        reachability=reachability,
         sd_motion_span_cap=int(data["sd_motion_span_cap"]) if data.get("sd_motion_span_cap") is not None else None,
         rtsp_stream=data.get("rtsp_stream", "h264Preview_01_main"
                              if "reolink" in detection.sources else "stream1"),
