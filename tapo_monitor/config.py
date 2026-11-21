@@ -277,6 +277,8 @@ class BatteryWakeConfig:
     event_wait: int = 75
     frames: int = 6
     send_clip: bool = True
+    # Hours without any wake-up before a "silent" notice; 0 turns the notice off.
+    silent_hours: float = 48.0
 
 
 @dataclass
@@ -855,6 +857,8 @@ def _battery_wake(data, where):
         event_wait=_check_number(d, "event_wait", 75, f"{where}: battery_wake", minimum=20),
         frames=_check_number(d, "frames", 6, f"{where}: battery_wake"),
         send_clip=_check_bool(d.get("send_clip", True), "battery_wake.send_clip", where),
+        silent_hours=float(_check_number(d, "silent_hours", 48, f"{where}: battery_wake",
+                                         minimum=0)),
     )
 
 

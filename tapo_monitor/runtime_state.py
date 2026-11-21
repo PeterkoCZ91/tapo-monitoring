@@ -18,7 +18,7 @@ import math
 import os
 import tempfile
 
-from . import health
+from . import batterywatch, health
 
 SCHEMA_VERSION = 1
 # Hub retries and SD follow-ups both expire after ten minutes; an hour-old file can
@@ -115,6 +115,8 @@ def snapshot(state, logger=None):
         "detection_announced": _detection_announced(
             getattr(state, "detection_announced", None)),
         "battery_cursor": _cursor_map(getattr(state, "battery_cursor", None)),
+        "battery_watch": {str(k): batterywatch.clean(v) for k, v in
+                          (getattr(state, "battery_watch", None) or {}).items()},
     }
 
 
@@ -176,6 +178,10 @@ def _restore_cooldowns(rows, target):
 def _restore_announced(payload, state):
     """Restore what was already announced. Age does not matter: an announcement is a fact
     about the past, and forgetting it makes every restart repeat the same notice."""
+    watch = payload.get("battery_watch")
+    if isinstance(watch, dict) and hasattr(state, "battery_watch"):
+        for key, value in watch.items():       # readings and notices outlive any restart
+            state.battery_watch[str(key)] = batterywatch.clean(value)
     announced = payload.get("privacy_announced") or {}
     if isinstance(announced, dict) and hasattr(state, "privacy_announced"):
         state.privacy_announced.update(

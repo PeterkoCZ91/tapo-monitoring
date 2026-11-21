@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- A `batterywake` camera now reports its battery. The level is read inside the login every
+  wake already makes (no extra wake), a notice goes out once when it falls below 30 % and
+  below 15 % (with a drain rate and days left once a day of readings exists), once when the
+  camera itself reports a low battery, and once when it has not woken for
+  `battery_wake.silent_hours` (default 48, 0 turns it off). Readings and what was announced
+  survive a restart.
 - `light_trigger.weather: veto` (software mode only): the white lamp stays dark while it rains,
   snows or is foggy, and for the weather `clear_delay` after, because the lamp then only lights
   falling drops. The control pass fetches the weather and an event only reads it, so a slow weather

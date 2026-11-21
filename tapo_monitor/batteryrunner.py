@@ -61,6 +61,8 @@ class BatteryRunner:
         self._pending: set = set()      # queued or running, per camera
         self._stop = threading.Event()
         self._threads: list = []
+        self._levels: dict = {}         # camera -> (time, status) not yet drained
+        self._wakes: dict = {}          # camera -> time of the latest wake not yet drained
 
     # ── lifecycle ────────────────────────────────────────────────────────
     def start(self):
@@ -119,8 +121,14 @@ class BatteryRunner:
             cursor = self._cursors.get(name)
         t0 = time.monotonic()
         log.info("batterywake %s: wake, collecting since %s", name, cursor)
+        with self._lock:
+            self._wakes[name] = self._now()
+
+        def level(status, _name=name):
+            with self._lock:
+                self._levels[_name] = (self._now(), status)
         jobs, new_cursor = self._collect(cfg, self._client_factory(cfg), cursor,
-                                         now=self._now, sleep=self._sleep)
+                                         now=self._now, sleep=self._sleep, battery_seen=level)
         log.info("batterywake %s: collect done in %.1fs, %d job(s), cursor %s -> %s",
                  name, time.monotonic() - t0, len(jobs), cursor, new_cursor)
         with self._lock:
@@ -141,3 +149,9 @@ class BatteryRunner:
             jobs, self._jobs = self._jobs, []
             return jobs, dict(self._cursors)
 
+    def drain_battery(self):
+        """``(levels, wakes)`` seen since the last call: camera -> (time, status) / time."""
+        with self._lock:
+            levels, self._levels = self._levels, {}
+            wakes, self._wakes = self._wakes, {}
+        return levels, wakes

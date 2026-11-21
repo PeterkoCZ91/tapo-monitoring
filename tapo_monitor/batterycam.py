@@ -192,7 +192,7 @@ def _unlink(path):
 
 def collect(cfg, client_factory, cursor, *, now=time.time, sleep=time.sleep,
             download=download_recording, extract=None, job_dir=sdworker.job_dir,
-            poll=POLL_SECONDS, snapshot=download_snapshot):
+            poll=POLL_SECONDS, snapshot=download_snapshot, battery_seen=None):
     """One wake: events and clips since ``cursor`` -> ``(jobs, new_cursor)``.
 
     ``cursor`` is the start of the last event handled; None (first run) returns
@@ -221,6 +221,12 @@ def collect(cfg, client_factory, cursor, *, now=time.time, sleep=time.sleep,
     try:
         tc = int(client.getTimeCorrection() or 0)
         log.info("battery camera %s: logged in, camera clock offset %ds", cfg.name, tc)
+        if battery_seen is not None:
+            try:        # read inside the login the wake already paid for
+                battery_seen(client.getBatteryStatus()["battery"]["status"])
+            except Exception as exc:  # noqa: BLE001 - the level is a bonus, never the job
+                log.info("battery camera %s: battery level unreadable (%s)", cfg.name,
+                         type(exc).__name__)
         deadline = now() + bw.event_wait
         events: list[dict] = []
         while True:

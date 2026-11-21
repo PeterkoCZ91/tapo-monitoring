@@ -42,6 +42,7 @@ from . import (
     alertclip,
     batterycam,
     batteryrunner,
+    batterywatch,
     camera,
     capabilities,
     cli,
@@ -1266,6 +1267,7 @@ class MonitorState:
     # batterywake: camera -> start of the newest event collected (see batteryrunner); the
     # runner owns the live value, the daemon copies it here so runtime.json carries it.
     battery_cursor: dict = field(default_factory=dict)
+    battery_watch: dict = field(default_factory=dict)
     hub_cursor_path: str | None = None
     # Inactivity watchdog: newest clip start seen this process, next allowed hub query and
     # when the last notice went out (persisted beside the cursor so a restart cannot repeat it).
@@ -3193,6 +3195,10 @@ def run_batterywake_pass(app: AppConfig, state: MonitorState, runner, *, now, se
     jobs, cursors = runner.drain()
     cameras = {cfg.name: cfg for cfg in app.cameras}
     try:
+        _battery_notices(app, state, runner, now=now, secrets=secrets)
+    except Exception:  # noqa: BLE001 - a level notice must never cost an alert
+        log.exception("batterywake: the battery check failed")
+    try:
         for job in jobs:
             cfg = cameras.get(job.camera)
             try:
@@ -3208,6 +3214,44 @@ def run_batterywake_pass(app: AppConfig, state: MonitorState, runner, *, now, se
         if cursors != {k: state.battery_cursor.get(k) for k in cursors}:
             state.battery_cursor.update(cursors)
             runtime_state.save_if_changed(state, now, logger=log)
+
+
+def _battery_notices(app, state, runner, *, now, secrets):
+    """Send the battery level and silence notices for every ``batterywake`` camera.
+
+    The level was read inside the login each wake already makes (no extra wake). The state
+    is saved with the runtime state, so a restart neither repeats a notice nor forgets the
+    readings behind the drain rate.
+    """
+    levels, wakes = runner.drain_battery()
+    changed = False
+    for cfg in app.cameras:
+        if "batterywake" not in cfg.detection.sources:
+            continue
+        name = cfg.name
+        watch = state.battery_watch.setdefault(name, batterywatch.new_state())
+        lines = []
+        if name in wakes:
+            batterywatch.woke(watch, wakes[name])
+            changed = True
+        if name in levels:
+            seen_at, status = levels[name]
+            status = status if isinstance(status, dict) else {}
+            lines += batterywatch.observe(
+                watch, seen_at, status.get("battery_percent"),
+                low_flag=status.get("low_battery") is True,
+                charging=str(status.get("battery_charging", "NO")).upper() not in ("NO", "0", ""),
+                name=name)
+            changed = True
+        quiet = batterywatch.silent(watch, now, cfg.battery_wake.silent_hours, name=name)
+        if quiet:
+            lines.append(quiet)
+            changed = True
+        for line in lines:
+            log.warning("batterywake %s: %s", name, line)
+            notify.send_operational(secrets["telegram_token"], secrets["telegram_chat"], line)
+    if changed:
+        runtime_state.save_if_changed(state, now, logger=log)
 
 
 def _finish_battery_job(state, job):
