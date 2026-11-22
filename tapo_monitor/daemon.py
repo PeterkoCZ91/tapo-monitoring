@@ -2610,11 +2610,16 @@ def _lamp_veto(app, cfg, now):
     the weather service.
     """
     lt = cfg.light_trigger
-    if not (lt.enabled and lt.weather == "veto"):
+    wet = lt.enabled and lt.weather == "veto"
+    dark_only = lt.enabled and lt.daylight == "veto"
+    if not (wet or dark_only):
         return None
 
     def veto():
-        hold = _LAMP_WET.get(cfg.name)
+        if dark_only and not scheduling.is_night(datetime.fromtimestamp(now),
+                                                 location=app.location):
+            return "daylight"
+        hold = _LAMP_WET.get(cfg.name) if wet else None
         if hold is not None and hold.held(now, cfg.weather.clear_delay):
             return "rain, snow or fog"
         return None

@@ -91,6 +91,12 @@ snow or fog`. It needs `location.lat` and `location.lon` (the config is refused 
 (the camera lights the lamp itself) and the combination is rejected. Pair it with `types: [person]`
 so insects and bare motion never reach the lamp.
 
+**White lamp only in the dark.** `light_trigger.daylight: veto` keeps a software trigger from
+lighting the lamp between sunrise and sunset, whatever the motion. It uses the same astral night
+as `night_only` (`location:` plus the `NIGHT_*` offsets, with the HH:MM fallback), so it follows
+the seasons, unlike a fixed `window`. The journal says `... not lit (<type> event): daylight`.
+It can be combined with `window` and `weather: veto`, and `mode: firmware` rejects it.
+
 **Night-vision mode.** A camera with no enabled `light_trigger` and no `night_vision:` key is
 expected to sit in plain IR (`inf_night_vision`): white light only when something lights
 it. With a firmware `light_trigger` the expectation follows the planned mode (smart inside

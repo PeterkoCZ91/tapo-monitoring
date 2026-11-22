@@ -9123,3 +9123,32 @@ def test_control_pass_feeds_the_lamp_hold_from_the_weather():
     daemon.run_once(app, now=5000, connect=lambda cfg: (None, "offline"),
                     is_night=lambda: True, is_raining=raining)
     assert calls and daemon._LAMP_WET["a"].held(5100, 1800)
+
+
+def test_lamp_veto_daylight_blocks_the_lamp_between_sunrise_and_sunset():
+    from datetime import datetime, timezone
+
+    from tapo_monitor import config as cfgmod
+    from tapo_monitor import daemon
+    app = cfgmod.load_config_from_dict({
+        "location": {"lat": 50.0, "lon": 15.0, "tz": "Europe/Prague"},
+        "cameras": [{"name": "a", "host": "203.0.113.10",
+                     "light_trigger": {"enabled": True, "daylight": "veto", "types": ["person"]}},
+                    {"name": "b", "host": "203.0.113.11",
+                     "light_trigger": {"types": ["person"], "enabled": True}}]})
+    noon = datetime(2026, 11, 22, 11, 0, tzinfo=timezone.utc).timestamp()
+    midnight = datetime(2026, 11, 22, 23, 30, tzinfo=timezone.utc).timestamp()
+    assert daemon._lamp_veto(app, app.cameras[0], noon)() == "daylight"
+    assert daemon._lamp_veto(app, app.cameras[0], midnight)() is None
+    assert daemon._lamp_veto(app, app.cameras[1], noon) is None     # opt-in only
+
+
+def test_light_trigger_daylight_rejects_firmware_mode_and_unknown_values():
+    import pytest
+
+    from tapo_monitor import config as cfgmod
+    for bad in ({"daylight": "veto", "mode": "firmware", "window": "22:00-05:00"},
+                {"daylight": "sometimes"}):
+        with pytest.raises(cfgmod.ConfigError):
+            cfgmod.load_config_from_dict({"cameras": [
+                {"name": "a", "host": "203.0.113.10", "light_trigger": bad}]})

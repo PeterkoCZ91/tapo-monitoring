@@ -34,6 +34,7 @@ SNAPSHOT_SOURCES = {"rtsp", "sd"}
 LIGHT_TRIGGER_TYPES = {"person", "motion", "pet", "tamper", "vehicle"}
 LIGHT_TRIGGER_MODES = ("software", "firmware")
 LIGHT_TRIGGER_WEATHER = ("off", "veto")
+LIGHT_TRIGGER_DAYLIGHT = ("off", "veto")
 HOLD_EXPIRY_POLICIES = {"off", "observe", "send"}
 FEATURE_MODES = {"enforce", "observe"}
 SD_FRAME_PICKS = {"sharpest", "largest", "tallest"}
@@ -253,6 +254,10 @@ class LightTriggerConfig:
     # drops. Needs ``location:``; without coordinates the weather is unknown and nothing is
     # vetoed. Software mode only (the firmware lights the lamp itself).
     weather: str = "off"
+    # "veto": the software trigger never lights the lamp between sunrise and sunset (the
+    # astral night of the NIGHT_* settings / ``location:``, the same one ``night_only``
+    # uses), whatever the motion. Software mode only.
+    daylight: str = "off"
 
 
 @dataclass
@@ -1314,8 +1319,17 @@ def _light_trigger(data, where):
         if weather_mode == "veto" and mode != "software":
             raise ConfigError(f"{where}: 'light_trigger.weather: veto' needs mode: software "
                               "(in firmware mode the camera lights the lamp itself)")
+        daylight_mode = data.get("daylight", "off")
+        if daylight_mode is False or daylight_mode is None:
+            daylight_mode = "off"
+        if daylight_mode not in LIGHT_TRIGGER_DAYLIGHT:
+            raise ConfigError(f"{where}: 'light_trigger.daylight' must be one of "
+                              f"{', '.join(LIGHT_TRIGGER_DAYLIGHT)}")
+        if daylight_mode == "veto" and mode != "software":
+            raise ConfigError(f"{where}: 'light_trigger.daylight: veto' needs mode: software "
+                              "(in firmware mode the camera lights the lamp itself)")
         return LightTriggerConfig(enabled=enabled, window=window, types=tuple(raw_types),
-                                  mode=mode, weather=weather_mode)
+                                  mode=mode, weather=weather_mode, daylight=daylight_mode)
     raise ConfigError(f"{where}: 'light_trigger' must be a string or mapping")
 
 
