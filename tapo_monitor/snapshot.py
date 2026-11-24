@@ -122,12 +122,20 @@ def scaled_vf(rotate=0, scale=True):
     return ",".join(parts)
 
 
-def ffmpeg_args(rtsp_url, out_path, rotate=0, scale=True):
-    """Return the ffmpeg argv to grab a single high-quality JPEG frame. Pure."""
+def ffmpeg_args(rtsp_url, out_path, rotate=0, scale=True, keyframes_only=False):
+    """Return the ffmpeg argv to grab a single high-quality JPEG frame. Pure.
+
+    ``keyframes_only`` adds ``-skip_frame nokey`` before the input. A stream joined in the
+    middle of a GOP (Reolink's 4K HEVC does this) hands the decoder a P-frame whose
+    reference it never saw, and the "first frame" is a flat gray picture with only the
+    moving parts drawn. Skipping to the first keyframe costs up to one GOP and returns a
+    complete picture.
+    """
     vf = scaled_vf(rotate, scale)
     return [
         "ffmpeg",
         "-rtsp_transport", "tcp",
+        *(("-skip_frame", "nokey") if keyframes_only else ()),
         "-i", rtsp_url,
         "-frames:v", "1",
         *(("-vf", vf) if vf else ()),
@@ -229,7 +237,7 @@ def _unique_snap_path(out_dir):
 
 
 def capture_rtsp(rtsp_url, out_dir="/tmp", timeout=15, _run=subprocess.run, rotate=0,
-                 scale=True):
+                 scale=True, keyframes_only=False):
     """Grab one frame from an RTSP stream. Returns the image path or None.
 
     On a slow camera (e.g. Pi Zero) ffmpeg can time out *after* partially writing
@@ -240,7 +248,8 @@ def capture_rtsp(rtsp_url, out_dir="/tmp", timeout=15, _run=subprocess.run, rota
     out_path = _unique_snap_path(out_dir)
     try:
         _run(
-            ffmpeg_args(rtsp_url, out_path, rotate=rotate, scale=scale),
+            ffmpeg_args(rtsp_url, out_path, rotate=rotate, scale=scale,
+                        keyframes_only=keyframes_only),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=timeout,

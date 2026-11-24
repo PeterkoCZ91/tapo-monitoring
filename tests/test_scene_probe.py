@@ -163,3 +163,14 @@ def test_run_records_scorer_unavailable(tmp_path):
                            score=lambda cfg, path: None,
                            archive_dir=str(tmp_path / "p"), now=1.0)
     assert recs[0]["ok"] is False and recs[0]["error"] == "scorer_unavailable"
+
+
+def test_real_capture_uses_keyframes_only_like_the_alert_path(monkeypatch):
+    conf = config.load_config_from_dict(
+        {"cameras": [{"name": "r", "host": "203.0.113.10",
+                      "detection": {"sources": ["reolink"]}}]})
+    calls = []
+    monkeypatch.setattr(scene_probe.snapshot, "capture_rtsp",
+                        lambda url, **kw: calls.append(kw.get("keyframes_only")) or None)
+    scene_probe._real_capture(conf.cameras[0])
+    assert calls == [True, True]

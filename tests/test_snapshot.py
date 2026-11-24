@@ -46,6 +46,28 @@ def test_ffmpeg_args_shape():
     assert args[args.index("-q:v") + 1] == "2"
 
 
+def test_ffmpeg_args_skips_to_a_keyframe_only_when_asked():
+    plain = snapshot.ffmpeg_args("rtsp://x", "/tmp/out.jpg")
+    assert "-skip_frame" not in plain
+    args = snapshot.ffmpeg_args("rtsp://x", "/tmp/out.jpg", keyframes_only=True)
+    assert args[args.index("-skip_frame") + 1] == "nokey"
+    # a decoder option: it must come before the input it applies to
+    assert args.index("-skip_frame") < args.index("-i")
+
+
+def test_capture_rtsp_passes_keyframes_only_to_ffmpeg(tmp_path):
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"] = args
+        with open(args[-1], "wb") as f:
+            f.write(b"\xff\xd8jpegbytes")
+        return subprocess.CompletedProcess(args, 0)
+
+    snapshot.capture_rtsp("rtsp://x", out_dir=str(tmp_path), _run=fake_run, keyframes_only=True)
+    assert "-skip_frame" in seen["args"]
+
+
 def test_ffmpeg_args_scales_frame_down():
     # Full 4K frames are slow to upload to Groq from a Pi and heavy for Telegram;
     # scale to 1280 wide like the proven legacy pipeline.

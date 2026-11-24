@@ -41,6 +41,28 @@ def test_tapo_cameras_keep_stream1_and_are_not_reolink():
     assert c.rtsp_stream == "stream1" and not reolink.is_reolink(c)
 
 
+def test_reolink_grabs_keyframes_only_by_default():
+    # A Reolink's 4K HEVC joined mid-GOP gives a gray first frame (only the motion drawn).
+    assert _load().cameras[0].rtsp_keyframes_only is True
+
+
+def test_keyframes_only_can_be_switched_off_for_reolink():
+    assert _load(rtsp_keyframes_only=False).cameras[0].rtsp_keyframes_only is False
+
+
+def test_tapo_cameras_do_not_skip_to_keyframes_by_default():
+    c = cfg.load_config_from_dict({"cameras": [{"name": "t", "host": "192.0.2.9"}]}).cameras[0]
+    assert c.rtsp_keyframes_only is False
+    c = cfg.load_config_from_dict({"cameras": [{"name": "t", "host": "192.0.2.9",
+                                                "rtsp_keyframes_only": True}]}).cameras[0]
+    assert c.rtsp_keyframes_only is True
+
+
+def test_keyframes_only_must_be_a_bool():
+    with pytest.raises(cfg.ConfigError, match="rtsp_keyframes_only"):
+        _load(rtsp_keyframes_only="yes")
+
+
 def test_config_rejects_reolink_mixed_with_tapo_sources():
     with pytest.raises(cfg.ConfigError, match="reolink"):
         _load(detection={"sources": ["reolink", "getevents"]})

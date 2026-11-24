@@ -9186,3 +9186,14 @@ def test_outage_notices_default_on_and_must_be_a_bool(monkeypatch):
     with pytest.raises(cfg.ConfigError, match="outage_notices"):
         cfg.load_config_from_dict(
             {"cameras": [{"name": "a", "host": "203.0.113.10", "outage_notices": "no"}]})
+
+
+def test_default_snapshot_passes_keyframes_only_from_the_camera_config(monkeypatch):
+    # The alert photo of a Reolink must skip to a keyframe (a mid-GOP join gives a gray frame).
+    seen = []
+    monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
+                        lambda url, **kw: seen.append(kw.get("keyframes_only")) or "/tmp/s.jpg")
+    for flag in (True, False):
+        daemon._default_snapshot(_cam(host="192.0.2.50", rtsp_keyframes_only=flag))(
+            object(), {"start_time": 1})
+    assert seen == [True, False]

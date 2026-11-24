@@ -1412,7 +1412,8 @@ def _default_snapshot(cfg: CameraConfig, stream=None, recorder_fallback=False):
         )
         native_grab = cfg.crop_to_subject and cfg.crop_from_native
         image = snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate,
-                                      scale=not native_grab)
+                                      scale=not native_grab,
+                                      keyframes_only=cfg.rtsp_keyframes_only)
         if image and native_grab:
             # The crop needs the detail, but nothing else does: a native frame reaching the
             # scorer, the captioner or Telegram costs all three for no gain. So reduce here,
@@ -5259,7 +5260,8 @@ def _archive_panlimit_frame(cfg, axis, value, *, now, abandoned=None):
         user, password = resolve_rtsp_credentials(cfg)
         url = snapshot.rtsp_url(camera.active_host(cfg), user, password,
                                 stream=cfg.rtsp_stream, port=cfg.rtsp_port)
-        image = snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate)
+        image = snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate,
+                                      keyframes_only=cfg.rtsp_keyframes_only)
         if not image:
             log.debug("pan_limit %s: evidence grab returned nothing", cfg.name)
             return

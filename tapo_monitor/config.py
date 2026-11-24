@@ -317,6 +317,9 @@ class CameraConfig:
     rtsp_password_env: str | None = None
     rtsp_port: int = 554
     rtsp_stream: str = "stream1"
+    # Grab only a keyframe for the alert photo (``-skip_frame nokey``): a stream joined
+    # mid-GOP otherwise yields a flat gray first frame. On by default for source reolink.
+    rtsp_keyframes_only: bool = False
     # detection source "reolink": the camera states that start an event (motion, people,
     # vehicle, dog_cat). Empty = all of them.
     reolink_triggers: tuple[str, ...] = ()
@@ -1624,6 +1627,9 @@ def _camera(data, index):
     if clip_video and not clip_url and "getevents" not in detection.sources:
         raise ConfigError(f"{where}: clip_video reads the camera's SD card and needs "
                           "detection source 'getevents', or a recorder in 'clip_url'")
+    rtsp_keyframes_only = _check_bool(
+        data.get("rtsp_keyframes_only", "reolink" in detection.sources),
+        "rtsp_keyframes_only", where)
     reolink_triggers = tuple(data.get("reolink_triggers") or ())
     _check_subset(list(reolink_triggers), {"motion", "people", "vehicle", "dog_cat"},
                   "reolink_triggers", where)
@@ -1775,6 +1781,7 @@ def _camera(data, index):
         rtsp_stream=data.get("rtsp_stream", "h264Preview_01_main"
                              if "reolink" in detection.sources else "stream1"),
         rtsp_timeout=rtsp_timeout,
+        rtsp_keyframes_only=rtsp_keyframes_only,
         reolink_triggers=reolink_triggers,
         rotate=rotate,
         sd_snapshot=bool(data.get("sd_snapshot", False)),

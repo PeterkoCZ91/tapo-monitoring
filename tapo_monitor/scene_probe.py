@@ -154,8 +154,11 @@ def _real_capture(cfg):
                             port=cfg.rtsp_port)
     # Same rotation as the detection pipeline: a probe of a mis-mounted camera must score
     # the upright frame the daemon would score, not an upside-down one.
-    return (snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate)
-            or snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate))
+    keyframes = cfg.rtsp_keyframes_only
+    return (snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate,
+                                  keyframes_only=keyframes)
+            or snapshot.capture_rtsp(url, timeout=cfg.rtsp_timeout, rotate=cfg.rotate,
+                                     keyframes_only=keyframes))
 
 
 def _real_score(tiles):
