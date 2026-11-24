@@ -141,6 +141,10 @@ loop:
   photo came from a motion event. An empty or unscored motion photo does not suppress it.
   This delivery fact survives restart; older runtime state without it keeps the old behaviour.
 - `outage_threshold` avoids alerting on brief network gaps.
+- Per camera, `outage_notices: false` stops the "camera unreachable / back online" notices
+  (the outage is still tracked and logged). Use it when an external watch pings every site, such
+  as `tools/host_watch.sh` on a VPS, so one lost mobile link is one message from that watch and
+  not one per camera.
 - `event_failure_threshold` alerts when a connected camera's `getEvents` call keeps failing. Network reachability alone is not enough:
   a camera can answer configuration calls while its event endpoint is unavailable.
 - `event_restart_threshold` requests at most one API reboot during one event-API failure

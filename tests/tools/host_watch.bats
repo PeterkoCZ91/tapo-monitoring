@@ -441,3 +441,132 @@ STUB
     [[ ! -e "$TEST_TMP/pwned" ]]
     assert_output_contains "WATCH_TARGETS missing"
 }
+
+# ── one shared cause is one message ───────────────────────────────────────────────────
+
+telegram_count() {
+    grep -c . "$TELEGRAM_LOG" 2>/dev/null || true
+}
+
+@test "targets that go down in the same pass are one message naming all of them" {
+    write_env "host1=192.0.2.1 host2=192.0.2.2 host3=192.0.2.3"
+    printf '192.0.2.1\n192.0.2.2\n' >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    [[ "$(telegram_count)" == 1 ]]
+    assert_telegram_contains "2 targets unreachable at once: host1, host2"
+    if [[ "$(telegram_messages)" == *"host3"* ]]; then
+        printf 'the healthy host was named:\n%s\n' "$(telegram_messages)"
+        return 1
+    fi
+}
+
+@test "a group alert arms the cooldown of every member" {
+    write_env "host1=192.0.2.1 host2=192.0.2.2"
+    printf '192.0.2.1\n192.0.2.2\n' >"$TEST_TMP/hosts-down"
+    run "$SCRIPT"
+    : >"$TELEGRAM_LOG"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_no_telegram
+}
+
+@test "targets that recover together are one message" {
+    write_env "host1=192.0.2.1 host2=192.0.2.2"
+    printf '192.0.2.1\n192.0.2.2\n' >"$TEST_TMP/hosts-down"
+    run "$SCRIPT"
+    : >"$TELEGRAM_LOG"
+    : >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    [[ "$(telegram_count)" == 1 ]]
+    assert_telegram_contains "2 targets reachable again: host1, host2"
+    assert_file_absent "$STATE_DIR/host1.ping.alerted"
+    assert_file_absent "$STATE_DIR/host2.ping.alerted"
+}
+
+@test "a lone target keeps its own wording" {
+    write_env "host1=192.0.2.1 host2=192.0.2.2"
+    echo "192.0.2.1" >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "host1 unreachable"
+}
+
+# ── a blind watcher says nothing ──────────────────────────────────────────────────────
+
+@test "no answering control target means no verdicts at all" {
+    write_env "host1=192.0.2.1 host2=192.0.2.2"
+    echo 'WATCH_CONTROL="internet=198.51.100.1"' >>"$TEST_TMP/host-watch.env"
+    printf '192.0.2.1\n192.0.2.2\n198.51.100.1\n' >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_no_telegram
+    assert_output_contains "observer blind"
+    assert_file_absent "$STATE_DIR/host1.ping.miss"
+}
+
+@test "one answering control target is enough to trust the watcher" {
+    write_env "host1=192.0.2.1"
+    echo 'WATCH_CONTROL="a=198.51.100.1 b=198.51.100.2"' >>"$TEST_TMP/host-watch.env"
+    printf '192.0.2.1\n198.51.100.1\n' >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_telegram_contains "host1 unreachable"
+}
+
+@test "a malformed control entry is a loud configuration error" {
+    write_env "host1=192.0.2.1"
+    echo 'WATCH_CONTROL="198.51.100.1"' >>"$TEST_TMP/host-watch.env"
+
+    run "$SCRIPT"
+
+    assert_status 1
+}
+
+# ── devices behind a gateway ──────────────────────────────────────────────────────────
+
+@test "a target behind a silent gateway is skipped, only the gateway is reported" {
+    write_env "gate=192.0.2.1 cam=192.0.2.9,requires=gate"
+    printf '192.0.2.1\n192.0.2.9\n' >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_telegram_contains "gate unreachable"
+    if [[ "$(telegram_messages)" == *"cam"* ]]; then
+        printf 'the device behind the gateway was reported:\n%s\n' "$(telegram_messages)"
+        return 1
+    fi
+    assert_output_contains "cam skipped, requires gate"
+    assert_file_absent "$STATE_DIR/cam.ping.miss"
+}
+
+@test "a target behind a working gateway is judged normally" {
+    write_env "gate=192.0.2.1 cam=192.0.2.9,requires=gate"
+    echo "192.0.2.9" >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "cam unreachable"
+}
+
+@test "requires and health can share one target" {
+    write_env "gate=192.0.2.1 cam=192.0.2.9,requires=gate,health=http://192.0.2.9/health"
+    echo "http://192.0.2.9/health" >"$TEST_TMP/health-down"
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "cam health check failing"
+}

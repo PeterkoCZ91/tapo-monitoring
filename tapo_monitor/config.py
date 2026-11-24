@@ -383,6 +383,10 @@ class CameraConfig:
     # audit) but sends no photo to Telegram: a camera that is only collecting data. System
     # notices (privacy, outage, drift) still go out.
     telegram_alerts: bool = True
+    # "camera unreachable / back online" notices. False leaves them to an external watch
+    # (a VPS that pings every site), so a site-wide link failure is one message from
+    # that watch instead of one per camera. The outage is still tracked and logged.
+    outage_notices: bool = True
     # Read the privacy switch on every control pass and tell Telegram once when the camera
     # enters or leaves privacy mode (it is not watching while the lens is parked).
     privacy_notice: bool = False
@@ -1779,6 +1783,7 @@ def _camera(data, index):
         sd_jobs_per_tick=sd_jobs_per_tick,
         sd_frame_pick=sd_frame_pick,
         telegram_alerts=_check_bool(data.get("telegram_alerts", True), "telegram_alerts", where),
+        outage_notices=_check_bool(data.get("outage_notices", True), "outage_notices", where),
         privacy_notice=bool(data.get("privacy_notice", False)),
         detection_notice=_check_bool(data.get("detection_notice", False),
                                      "detection_notice", where),

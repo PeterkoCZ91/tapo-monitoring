@@ -9152,3 +9152,37 @@ def test_light_trigger_daylight_rejects_firmware_mode_and_unknown_values():
         with pytest.raises(cfgmod.ConfigError):
             cfgmod.load_config_from_dict({"cameras": [
                 {"name": "a", "host": "203.0.113.10", "light_trigger": bad}]})
+
+
+def _run_outage(monkeypatch, **camera):
+    app = cfg.load_config_from_dict(
+        {"cameras": [{"name": "a", "host": "203.0.113.10", **camera}]})
+    sent = []
+    monkeypatch.setattr(
+        daemon.notify, "send_text", lambda tok, chat, msg: sent.append(msg) or True)
+    state = daemon.MonitorState()
+    secrets = {"telegram_token": "t", "telegram_chat": "c"}
+    daemon._watchdog_pass(app, {"a": object()}, state, now=0, secrets=secrets)
+    daemon._watchdog_pass(app, {}, state, now=3600, secrets=secrets)
+    daemon._watchdog_pass(app, {}, state, now=4500, secrets=secrets)
+    daemon._watchdog_pass(app, {"a": object()}, state, now=5400, secrets=secrets)
+    return sent, state
+
+
+def test_outage_notices_off_sends_nothing_but_still_tracks_the_outage(monkeypatch, caplog):
+    # An external watch (a VPS pinging every site) owns the "unreachable" message, so a
+    # site-wide link failure is one notice there rather than one per camera here.
+    with caplog.at_level("INFO", logger="tapo_monitor.daemon"):
+        sent, state = _run_outage(monkeypatch, outage_notices=False)
+    assert sent == []
+    assert "not announced" in caplog.text
+    assert "a" not in state.recovery_pending      # nothing is owed once it is back
+    assert "a" not in state.fail_since
+
+
+def test_outage_notices_default_on_and_must_be_a_bool(monkeypatch):
+    sent, _ = _run_outage(monkeypatch)
+    assert len(sent) == 2
+    with pytest.raises(cfg.ConfigError, match="outage_notices"):
+        cfg.load_config_from_dict(
+            {"cameras": [{"name": "a", "host": "203.0.113.10", "outage_notices": "no"}]})

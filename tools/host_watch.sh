@@ -16,6 +16,18 @@
 #                   (default /etc/tapo-monitor/secrets.env, same as pi_notify.sh)
 #   WATCH_ORIGIN    name of this observer in outage alerts and log lines
 #                   (default: the short hostname)
+#   WATCH_CONTROL   space-separated name=addr of targets that must answer for this
+#                   observer to be trusted (e.g. a public resolver). When none of them
+#                   answers the watcher is the blind one: it says so in the log and
+#                   alerts about nobody, instead of reporting every target as dead.
+#
+# A target may carry ,requires=<other target's name>: while that earlier-listed target
+# misses its ping in this pass, the dependent one is skipped (its counters and episode
+# stay untouched). Use it for devices behind a gateway: no gateway, no verdict.
+#
+# Pings that become alert-worthy in the same pass go out as ONE message ("3 targets
+# unreachable at once"), and so do their recoveries: a shared cause (a site's mobile
+# link, the watcher's own uplink) is one event, not one message per host.
 #
 # Ping and health are separate findings with separate state: a failing health URL on a
 # host that still answers ping means "service dead, host alive" and alerts on its own.
@@ -93,6 +105,9 @@ ORIGIN="${WATCH_ORIGIN:-$(hostname -s 2>/dev/null || echo unknown)}"
 mkdir -p "$STATE_DIR"
 NOW=$(date +%s)
 failures=0
+declare -A DOWN_NOW=()   # target name -> 1 when its ping missed in this pass
+PENDING_DOWN=()          # "slug<TAB>text<TAB>name<TAB>minutes" ping alerts due this pass
+PENDING_UP=()            # same, for ping recoveries
 
 # Return 0 only when Telegram confirms "ok":true — the same contract as pi_notify.sh.
 # Callers must treat anything else as "not sent": an unconfirmed alert must not arm a
@@ -176,6 +191,10 @@ process() {
     rm -f "$miss_f"
     if [ -f "$alerted_f" ]; then
       mins=$(minutes_since "$since_f")
+      if [[ "$slug" == *.ping ]]; then
+        PENDING_UP+=("$slug"$'\t'"$up_msg (down ${mins} min)"$'\t'"${slug%.ping}"$'\t'"$mins")
+        return
+      fi
       # Recovery is delivery-gated like the alert itself: a failed send keeps the
       # episode open so the next pass retries, instead of closing it in silence.
       if send_telegram "$up_msg (down ${mins} min)" "$slug"; then
@@ -212,6 +231,8 @@ process() {
   # points at the watcher's own link, not at the target.
   if [[ "$slug" == *.ping ]]; then
     down_msg="$down_msg (${mins} min; ${reason}; seen from ${ORIGIN})"
+    PENDING_DOWN+=("$slug"$'\t'"$down_msg"$'\t'"${slug%.ping}"$'\t'"$mins")
+    return
   else
     down_msg="$down_msg (${mins} min)"
   fi
@@ -224,6 +245,24 @@ process() {
   fi
 }
 
+# A watcher that cannot reach any control target has lost its own uplink: whatever it
+# would conclude about the others is worthless, so stay silent (and say why in the log).
+if [ -n "${WATCH_CONTROL:-}" ]; then
+  control_ok=0
+  # shellcheck disable=SC2086
+  for control in $WATCH_CONTROL; do
+    if [ -z "${control%%=*}" ] || [ "${control%%=*}" = "$control" ]; then
+      echo "host-watch: cannot parse control '$control' (want name=addr)" >&2
+      exit 1
+    fi
+    if ping_ok "${control#*=}"; then control_ok=1; break; fi
+  done
+  if [ "$control_ok" -eq 0 ]; then
+    echo "host-watch: observer blind, no control target answers; no verdicts this pass observer=$ORIGIN"
+    exit 0
+  fi
+fi
+
 # Word splitting is the parse: WATCH_TARGETS is a space-separated list by contract.
 # shellcheck disable=SC2086
 for target in $TARGETS; do
@@ -234,12 +273,22 @@ for target in $TARGETS; do
     failures=$((failures + 1))
     continue
   fi
+  requires=""
+  if [[ "$rest" =~ ,requires=([^,]*) ]]; then
+    requires="${BASH_REMATCH[1]}"
+    rest="${rest/,requires=${requires}/}"
+  fi
   addr="${rest%%,*}"
   health=""
   case "$rest" in
     *,health=*) health="${rest#*,health=}" ;;
   esac
   slug="${name//[^a-zA-Z0-9_-]/_}"
+
+  if [ -n "$requires" ] && [ -n "${DOWN_NOW[$requires]:-}" ]; then
+    echo "host-watch: $name skipped, requires $requires which is not answering observer=$ORIGIN"
+    continue
+  fi
 
   if ping_ok "$addr"; then
     process "$slug.ping" up \
@@ -257,11 +306,51 @@ for target in $TARGETS; do
       fi
     fi
   else
+    DOWN_NOW[$name]=1
     process "$slug.ping" down \
       "🔴 host-watch: $name unreachable" \
       "🟢 host-watch: $name reachable again" "$PING_REASON"
   fi
 done
+
+# One message per pass for what became alert-worthy together. A single target keeps its
+# own wording; several share a cause often enough (a site's mobile link) to say so.
+flush_group() {
+  local kind="$1"; shift
+  local entries=("$@") n=$# names="" longest=0 text entry slug name mins
+  [ "$n" -eq 0 ] && return
+  if [ "$n" -eq 1 ]; then
+    IFS=$'\t' read -r slug text name mins <<<"${entries[0]}"
+  else
+    for entry in "${entries[@]}"; do
+      IFS=$'\t' read -r slug _ name mins <<<"$entry"
+      names="$names$name, "
+      [ "$mins" -gt "$longest" ] && longest="$mins"
+    done
+    names="${names%, }"
+    if [ "$kind" = down ]; then
+      text="🔴 host-watch: $n targets unreachable at once: $names (longest ${longest} min; seen from ${ORIGIN})"
+    else
+      text="🟢 host-watch: $n targets reachable again: $names (longest down ${longest} min)"
+    fi
+  fi
+  if send_telegram "$text" "group-$kind"; then
+    echo "host-watch: $kind group of $n delivered observer=$ORIGIN"
+    for entry in "${entries[@]}"; do
+      IFS=$'\t' read -r slug _ name mins <<<"$entry"
+      if [ "$kind" = down ]; then
+        echo "$NOW" > "$STATE_DIR/$slug.last_alert"
+        : > "$STATE_DIR/$slug.alerted"
+      else
+        rm -f "$STATE_DIR/$slug.alerted" "$STATE_DIR/$slug.last_alert" "$STATE_DIR/$slug.down_since"
+      fi
+    done
+  else
+    failures=$((failures + 1))
+  fi
+}
+flush_group down "${PENDING_DOWN[@]}"
+flush_group up "${PENDING_UP[@]}"
 
 # Down targets are findings, not failures of this script; the exit code reports only
 # what broke in the watcher itself (unparseable target, unconfirmed Telegram send), so

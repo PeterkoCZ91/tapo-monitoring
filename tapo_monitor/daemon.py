@@ -6083,9 +6083,11 @@ def _watchdog_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, sec
             uptime = state.last_observed_uptime.get(cfg.name)
             detail = (f" after {notify.format_duration(uptime)} observed uptime"
                       if uptime is not None else "")
-            delivered = notify.send_operational(
-                token, chat, f"🔴 camera '{cfg.name}' unreachable{detail}")
-            if delivered:
+            if not cfg.outage_notices:
+                log.info("outage of %s not announced (outage_notices: false), the external "
+                         "watch owns it", cfg.name)
+            elif notify.send_operational(
+                    token, chat, f"🔴 camera '{cfg.name}' unreachable{detail}"):
                 log.info("outage alert sent for %s", cfg.name)
             else:
                 # Delivery is part of the transition: retry while the outage remains due.
@@ -6095,9 +6097,11 @@ def _watchdog_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, sec
             duration = state.last_outage_duration.get(cfg.name)
             detail = (f" after {notify.format_duration(duration)} outage"
                       if duration is not None else "")
-            delivered = notify.send_operational(
-                token, chat, f"🟢 camera '{cfg.name}' back online{detail}")
-            if delivered:
+            if not cfg.outage_notices:
+                state.recovery_pending.pop(cfg.name, None)
+                log.info("recovery of %s not announced (outage_notices: false)", cfg.name)
+            elif notify.send_operational(
+                    token, chat, f"🟢 camera '{cfg.name}' back online{detail}"):
                 state.recovery_pending.pop(cfg.name, None)
                 log.info("recovery notice sent for %s", cfg.name)
             else:

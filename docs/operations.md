@@ -1753,6 +1753,22 @@ closes an episode, so an unconfirmed message is retried on the next pass rather 
 lost. Counters and cooldown stamps live under `/var/tmp/host-watch/`, which survives a
 reboot of the watcher — a reboot must not forget that a peer is down.
 
+**One cause, one message.** Several sites often fail together (a shared mobile link, the
+watcher's own uplink), so pings that become alert-worthy in the same pass go out as one
+message ("3 targets unreachable at once: …"), and their recoveries as one too. Two options
+keep the verdicts honest:
+
+- `WATCH_CONTROL="internet=198.51.100.1 other=192.0.2.50"` — targets that must answer for the
+  watcher to be trusted. When none does, the watcher is the blind one: it logs `observer
+  blind` and alerts about nobody, instead of calling every target dead.
+- `,requires=<name>` on a target (listed after the one it needs): while that target misses
+  its ping in this pass the dependent one is skipped, with its counters untouched. Use it for
+  devices behind a gateway — `gate=192.0.2.1 cam=192.0.2.9,requires=gate` — so a down
+  gateway is one finding and the cameras behind it are "not judged", not "dead".
+
+To let such a watcher own the "unreachable" message for cameras, set `outage_notices: false`
+on those cameras (see `docs/configuration.md`); the daemon still tracks and logs the outage.
+
 A ping outage message ends with the minutes down, the cause of the failed echo and the
 observer (`seen from watcher-a`), and the journal lines carry `reason=` and `observer=`.
 `network_unreachable` or `dns_failure` means the watcher's own link is the likelier
