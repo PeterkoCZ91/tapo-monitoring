@@ -11,7 +11,8 @@ All notable changes to this project are documented here.
   camera itself reports a low battery, and once when it has not woken for
   `battery_wake.silent_hours` (default 48, 0 turns it off). Readings and what was announced
   survive a restart. The level comes from `getBatteryStatus`; an unreadable level is logged and
-  never stops the wake. A charging camera re-arms the level notices.
+  never stops the wake. A charging camera re-arms the level notices. A notice that Telegram did
+not accept is not used up: it is logged as not delivered and sent again on the next pass.
 - `light_trigger.daylight: veto` (software mode only): the white lamp is never lit between
   sunrise and sunset, using the same astral night as `night_only` (`location:` and the `NIGHT_*`
   settings, with the clock fallback). It can be combined with `window` and `weather: veto`.

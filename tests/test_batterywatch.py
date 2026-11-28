@@ -106,3 +106,53 @@ def test_daemon_pass_sends_a_battery_notice_and_remembers_it(monkeypatch):
     assert len(sent) == 2 and all("12 %" in n for n in sent)              # 30 and 15 level
     daemon._battery_notices(app, state, Runner(), now=700.0, secrets=secrets)
     assert len(sent) == 2                                                  # nothing repeats
+
+
+def _notice_app():
+    from tapo_monitor import config
+
+    return config.load_config_from_dict({"cameras": [{
+        "name": "bell", "host": "203.0.113.20",
+        "detection": {"sources": ["batterywake"]}}]})
+
+
+def test_failed_level_notice_is_retried_on_the_next_pass(monkeypatch):
+    from tapo_monitor import daemon, notify
+
+    app, outcomes, sent = _notice_app(), iter([False, False, True, True]), []
+    monkeypatch.setattr(notify, "send_operational",
+                        lambda t, c, text: sent.append(text) or next(outcomes))
+    monkeypatch.setattr(daemon.runtime_state, "save_if_changed", lambda *a, **k: None)
+
+    class Runner:
+        def drain_battery(self):
+            return {"bell": (500.0, {"battery_percent": 12, "battery_charging": "NO"})}, {}
+
+    state, secrets = daemon.MonitorState(), {"telegram_token": "t", "telegram_chat": "c"}
+    daemon._battery_notices(app, state, Runner(), now=600.0, secrets=secrets)
+    assert len(sent) == 2 and state.battery_watch["bell"]["announced"] == []   # not used up
+    daemon._battery_notices(app, state, Runner(), now=700.0, secrets=secrets)
+    assert len(sent) == 4 and state.battery_watch["bell"]["announced"] == [15, 30]
+    daemon._battery_notices(app, state, Runner(), now=800.0, secrets=secrets)
+    assert len(sent) == 4                                                      # now it holds
+
+
+def test_failed_silence_notice_is_retried_on_the_next_pass(monkeypatch):
+    from tapo_monitor import daemon, notify
+
+    app, outcomes, sent = _notice_app(), iter([False, True]), []
+    monkeypatch.setattr(notify, "send_operational",
+                        lambda t, c, text: sent.append(text) or next(outcomes))
+    monkeypatch.setattr(daemon.runtime_state, "save_if_changed", lambda *a, **k: None)
+
+    class Runner:
+        def drain_battery(self):
+            return {}, {}
+
+    state, secrets = daemon.MonitorState(), {"telegram_token": "t", "telegram_chat": "c"}
+    state.battery_watch["bell"] = {**bw.new_state(), "last_wake": 0.0}
+    far = 60 * 3600.0
+    daemon._battery_notices(app, state, Runner(), now=far, secrets=secrets)
+    assert len(sent) == 1 and state.battery_watch["bell"]["silent_announced"] is False
+    daemon._battery_notices(app, state, Runner(), now=far + 60, secrets=secrets)
+    assert len(sent) == 2 and state.battery_watch["bell"]["silent_announced"] is True

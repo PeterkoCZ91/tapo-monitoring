@@ -3222,6 +3222,17 @@ def run_batterywake_pass(app: AppConfig, state: MonitorState, runner, *, now, se
             runtime_state.save_if_changed(state, now, logger=log)
 
 
+def _deliver_battery_lines(lines, name, secrets):
+    """Send the notices; True when any of them was not delivered."""
+    failed = False
+    for line in lines:
+        log.warning("batterywake %s: %s", name, line)
+        if not notify.send_operational(secrets["telegram_token"], secrets["telegram_chat"], line):
+            log.warning("batterywake %s: notice not delivered, will retry", name)
+            failed = True
+    return failed
+
+
 def _battery_notices(app, state, runner, *, now, secrets):
     """Send the battery level and silence notices for every ``batterywake`` camera.
 
@@ -3236,26 +3247,33 @@ def _battery_notices(app, state, runner, *, now, secrets):
             continue
         name = cfg.name
         watch = state.battery_watch.setdefault(name, batterywatch.new_state())
-        lines = []
+        level_lines, quiet_lines = [], []
         if name in wakes:
             batterywatch.woke(watch, wakes[name])
             changed = True
+        level_before = (list(watch["announced"]), watch["low_flag"])
         if name in levels:
             seen_at, status = levels[name]
             status = status if isinstance(status, dict) else {}
-            lines += batterywatch.observe(
+            level_lines += batterywatch.observe(
                 watch, seen_at, status.get("battery_percent"),
                 low_flag=status.get("low_battery") is True,
                 charging=str(status.get("battery_charging", "NO")).upper() not in ("NO", "0", ""),
                 name=name)
             changed = True
+        silent_before = watch["silent_announced"]
         quiet = batterywatch.silent(watch, now, cfg.battery_wake.silent_hours, name=name)
         if quiet:
-            lines.append(quiet)
+            quiet_lines.append(quiet)
             changed = True
-        for line in lines:
-            log.warning("batterywake %s: %s", name, line)
-            notify.send_operational(secrets["telegram_token"], secrets["telegram_chat"], line)
+
+        # The flags that stop a notice repeating are set before sending. A failed send must
+        # not use the notice up: put the flag back so the next pass sends it again (a notice
+        # that did go out beside a failed one may then repeat once, which beats losing one).
+        if _deliver_battery_lines(level_lines, name, secrets):
+            watch["announced"], watch["low_flag"] = level_before
+        if _deliver_battery_lines(quiet_lines, name, secrets):
+            watch["silent_announced"] = silent_before
     if changed:
         runtime_state.save_if_changed(state, now, logger=log)
 
