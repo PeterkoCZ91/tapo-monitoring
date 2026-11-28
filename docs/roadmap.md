@@ -57,8 +57,8 @@ The latest release is **0.16.0** (2026-11-21); 0.15 was never published and its 
 | Virtual PTZ endstops (stop guard) | Released through 0.16.0 (immediate Stop on uncommanded motion, `stop_rearm_quiet_s`, `recall_evidence`), **not accepted**: a 24 h soak of 0.16.0 still showed about 40 % failed Stop calls on a weak link, without an observed limit crossing (see theme C) |
 | Problems-only daily digest | Released opt-in (0.11.0); soak open |
 | Night-vision mode drift and a log of a white lamp lit for no cause | Released in 0.16.0 (log and ledger only), **not accepted** (see theme C) |
-| Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; soaked on one doorbell outside the fleet, not accepted |
-| White lamp `weather: veto` and `daylight: veto`, battery level and silence notices for `batterywake`, grouped host-watch messages (`WATCH_CONTROL`, `requires=`) and `outage_notices` | In the unreleased candidate, soaked on the fleet; not yet published |
+| Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; soaked on one doorbell outside the fleet. A real doorbell press was answered end to end (ring detected, clip fetched, sharpest frame picked, Telegram delivery about a minute after the press); not accepted until the candidate below has soaked |
+| White lamp `weather: veto` and `daylight: veto`, battery level and silence notices for `batterywake`, grouped host-watch messages (`WATCH_CONTROL`, `requires=`) and `outage_notices` | In the unreleased candidate, soaking on the fleet; not yet published. The lamp veto now counts snow (WMO snow codes or non-zero snowfall) as wet, a failed battery or silence notice is retried, and Reolink alert photos skip to a keyframe |
 | Any OpenAI-compatible vision endpoint for captions | Released opt-in in 0.16.0 (contributed in issue 9) |
 | A vision model as a scorer shadow target (`tools/vision_shadow.py`) | Released in 0.16.0; a local model runs as a shadow on one scorer host, on 80 hand labels it never raised a false alarm but missed a quarter of the persons, so it is a second opinion, not a replacement |
 | Daily review digest to the log only (`TAPO_REVIEW_DIGEST_LOG_ONLY`) | Released opt-in in 0.16.0 |
@@ -81,8 +81,11 @@ half of the misses and false alarms, recall is 80 % by day and 62 % at night, an
 misses are small persons; a night threshold for that camera was rejected in favour of a
 zone. The labelled data is still biased toward model disagreements.
 
-- [ ] Collect unbiased data: switch on the random sample of dropped frames
-  (`TAPO_REVIEW_DROP_SAMPLE`) on the busy cameras (was 10.14). Review and sent frames
+- [ ] Collect unbiased data: the random sample of dropped frames
+  (`TAPO_REVIEW_DROP_SAMPLE`) now runs on the busy cameras with a per-camera hourly cap, so
+  weigh each sample by its hour rather than by 1/rate. A first hand-labelled set of 156
+  samples held 5 persons, all scored 0.18–0.32, and was biased by snow days: gather more
+  varied weather before touching any threshold (was 10.14). Review and sent frames
   already outlive the hosts' 14-day retention: a nightly `tools/collect_frames.sh` run
   copies them into one labelling set and pre-labels them.
 - [ ] Review production quality on the remaining cameras, per camera and day or night:
