@@ -266,9 +266,10 @@ cameras:
       event_wait: 75       # seconds to wait after a wake for the event to end (min 20)
       frames: 6            # frames cut from the clip for scoring
       send_clip: true      # send the clip as a reply to the photo
+      silent_hours: 48     # hours without a wake before a "silent" notice; 0 turns it off
 ```
 
-All four `battery_wake` options are shown with their defaults; leave the block out to use
+All five `battery_wake` options are shown with their defaults; leave the block out to use
 them. `battery_wake` is rejected on a camera that does not use the source.
 
 How it behaves:
@@ -298,6 +299,24 @@ How it behaves:
   collected on that very wake.
 - Audit and sent-log rows use the delivery path `batterywake`, and `tools/soak_report`
   lists it next to the other paths.
+
+### Battery and silence notices
+
+The battery level is read with `getBatteryStatus` inside the login each wake already makes, so
+reporting it never wakes the camera. Notices go to the operational Telegram chat, not as alerts:
+
+- once when the level falls to 30 % or below, and once at 15 % or below. Each is armed again
+  when the level is back above the threshold plus 5 points, and a charging camera re-arms both.
+- the notice carries a drain rate (`about 1.5 % a day, roughly 12 days left`) only when the
+  readings of the last 8 days span at least 24 hours and the level actually fell.
+- once when the camera reports its own low-battery flag.
+- once per silence when no wake has been seen for `battery_wake.silent_hours` (default 48;
+  `0` turns it off). The text says the cause cannot be told apart: empty battery, off the
+  network, or simply quiet.
+
+Readings and what was already announced are saved in the runtime state, so a restart repeats
+nothing and the drain rate keeps its history. A level that cannot be read is logged and the
+wake carries on.
 
 Not available with this source: `clip_video`, `sd_snapshot` and `mac` are rejected, and
 `batterywake` cannot be combined with any other detection source.

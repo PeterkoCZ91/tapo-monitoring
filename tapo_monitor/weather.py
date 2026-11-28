@@ -59,6 +59,10 @@ PRECIP_THRESHOLD = _env_number("RAIN_PRECIP_THRESHOLD", 0.1, float)
 # the IR light scatters off the water droplets. 0 disables the fog condition.
 FOG_VISIBILITY_M = _env_number("FOG_VISIBILITY_M", 1000, float)
 _FOG_CODES = (45, 48)
+# Snow (WMO codes: slight/moderate/heavy snow, snow grains, snow showers) fools the camera
+# the same way: flakes light up under the lamp or IR. ``snowfall`` is in cm and is not
+# part of ``precipitation`` thresholds, so any non-zero snowfall counts.
+_SNOW_CODES = (71, 73, 75, 77, 85, 86)
 CLEAR_DELAY = _env_number("RAIN_CLEAR_DELAY", 1800, int)
 POLL_INTERVAL = _env_number("RAIN_POLL_INTERVAL", 900, int)
 # After a failed fetch, do not retry for this long (each attempt blocks up to 5 s).
@@ -78,7 +82,7 @@ def _fetch_weather(lat=LAT, lon=LON, tz=TZ, timeout=5):
     qs = urllib.parse.urlencode({
         "latitude": lat,
         "longitude": lon,
-        "current": "precipitation,rain,showers,weather_code,visibility",
+        "current": "precipitation,rain,showers,snowfall,weather_code,visibility",
         "timezone": tz,
     })
     req = urllib.request.Request(f"{_API}?{qs}", headers={"User-Agent": "tapo-monitor/1.0"})
@@ -87,7 +91,9 @@ def _fetch_weather(lat=LAT, lon=LON, tz=TZ, timeout=5):
 
 
 def parse_precip(api_json, threshold=PRECIP_THRESHOLD, fog_visibility=None):
-    """True if the open-meteo response reports precipitation >= threshold (mm) or fog.
+    """True if the open-meteo response reports precipitation >= threshold (mm), snow or fog.
+
+    Snow is a snow weather code or any non-zero ``snowfall``.
 
     Fog is a weather code of 45/48 or a visibility under ``fog_visibility`` metres
     (default :data:`FOG_VISIBILITY_M`; 0 turns the fog condition off).
@@ -100,9 +106,17 @@ def parse_precip(api_json, threshold=PRECIP_THRESHOLD, fog_visibility=None):
         current.get("rain", 0) or 0,
         current.get("showers", 0) or 0,
     )
-    if value >= threshold:
+    if value >= threshold or is_snow(current):
         return True
     return is_fog(current, FOG_VISIBILITY_M if fog_visibility is None else fog_visibility)
+
+
+def is_snow(current):
+    if current.get("weather_code") in _SNOW_CODES:
+        return True
+    snowfall = current.get("snowfall")
+    return (isinstance(snowfall, (int, float)) and not isinstance(snowfall, bool)
+            and snowfall > 0)
 
 
 def is_fog(current, fog_visibility=None):

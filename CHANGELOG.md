@@ -10,13 +10,29 @@ All notable changes to this project are documented here.
   below 15 % (with a drain rate and days left once a day of readings exists), once when the
   camera itself reports a low battery, and once when it has not woken for
   `battery_wake.silent_hours` (default 48, 0 turns it off). Readings and what was announced
-  survive a restart.
+  survive a restart. The level comes from `getBatteryStatus`; an unreadable level is logged and
+  never stops the wake. A charging camera re-arms the level notices.
+- `light_trigger.daylight: veto` (software mode only): the white lamp is never lit between
+  sunrise and sunset, using the same astral night as `night_only` (`location:` and the `NIGHT_*`
+  settings, with the clock fallback). It can be combined with `window` and `weather: veto`.
+  The log says `... not lit (<type> event): daylight`.
+- `tools/host_watch.sh` sends one message for the targets that fail in the same pass (and one
+  for their recoveries) instead of one per target. `WATCH_CONTROL` lists targets that must
+  answer for the watcher to be trusted; when none does it logs `observer blind` and alerts
+  about nobody. A target can carry `,requires=<name>` to be skipped, counters untouched, while
+  the target it depends on is down.
+- Per-camera `outage_notices: false` stops the "camera unreachable / back online" notices
+  (the outage is still tracked and logged), for sites watched by an external pinger such as
+  `tools/host_watch.sh`.
 - `light_trigger.weather: veto` (software mode only): the white lamp stays dark while it rains,
   snows or is foggy, and for the weather `clear_delay` after, because the lamp then only lights
   falling drops. The control pass fetches the weather and an event only reads it, so a slow weather
   service never delays an alert; a failing veto lights the lamp. It needs `location:` (refused
   without coordinates). Each refusal is
   logged as `light_trigger: white lamp for <camera> not lit (<type> event): rain, snow or fog`.
+  Snow is recognised from the WMO snow weather codes (71, 73, 75, 77, 85, 86) or any
+  non-zero `snowfall` in the weather response; before, only rain, showers and fog were
+  tested, so light snow below the precipitation threshold did not count as wet.
 - `tapo-monitor report --summarize` now also prints a suggested `event_profile` row (each
   `events_1` bit seen, with the name the default table gives it or `?` when it needs
   confirming in the app, and the `alarm_type` it came with), the getters the camera

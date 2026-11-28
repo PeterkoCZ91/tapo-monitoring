@@ -57,9 +57,8 @@ The latest release is **0.16.0** (2026-11-21); 0.15 was never published and its 
 | Virtual PTZ endstops (stop guard) | Released through 0.16.0 (immediate Stop on uncommanded motion, `stop_rearm_quiet_s`, `recall_evidence`), **not accepted**: a 24 h soak of 0.16.0 still showed about 40 % failed Stop calls on a weak link, without an observed limit crossing (see theme C) |
 | Problems-only daily digest | Released opt-in (0.11.0); soak open |
 | Night-vision mode drift and a log of a white lamp lit for no cause | Released in 0.16.0 (log and ledger only), **not accepted** (see theme C) |
-| Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; one doorbell now runs through the daemon on a remote site with its photo and clip going to Telegram, not accepted |
-| Battery level and silence notices for a `batterywake` camera | Local candidate, not released: the level is read inside the login every wake already makes, notices at 30 % and 15 %, on the camera's own low-battery flag and after `silent_hours` without a wake |
-| White lamp kept dark in rain, snow and fog (`light_trigger.weather: veto`) | Local candidate, not released: running on one site since a review fixed the weather read to the control pass, not accepted |
+| Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; soaked on one doorbell outside the fleet, not accepted |
+| White lamp `weather: veto` and `daylight: veto`, battery level and silence notices for `batterywake`, grouped host-watch messages (`WATCH_CONTROL`, `requires=`) and `outage_notices` | In the unreleased candidate, soaked on the fleet; not yet published |
 | Any OpenAI-compatible vision endpoint for captions | Released opt-in in 0.16.0 (contributed in issue 9) |
 | A vision model as a scorer shadow target (`tools/vision_shadow.py`) | Released in 0.16.0; a local model runs as a shadow on one scorer host, on 80 hand labels it never raised a false alarm but missed a quarter of the persons, so it is a second opinion, not a replacement |
 | Daily review digest to the log only (`TAPO_REVIEW_DIGEST_LOG_ONLY`) | Released opt-in in 0.16.0 |

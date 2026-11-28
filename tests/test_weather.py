@@ -122,3 +122,38 @@ def test_wet_hold_stays_wet_for_the_clear_delay():
     assert hold.update(1100, True, 600) is True
     assert hold.update(1500, False, 600) is True
     assert hold.update(1700, False, 600) is False
+
+
+# ── snow ─────────────────────────────────────────────────────────────────────
+
+def test_parse_precip_snow_weather_code_counts_without_precipitation():
+    for code in (71, 73, 75, 77, 85, 86):
+        assert weather.parse_precip({"current": {"precipitation": 0, "weather_code": code}}) is True
+
+
+def test_parse_precip_snowfall_counts_and_zero_does_not():
+    assert weather.parse_precip({"current": {"precipitation": 0, "snowfall": 0.07}}) is True
+    assert weather.parse_precip({"current": {"precipitation": 0, "snowfall": 0}}) is False
+    assert weather.parse_precip({"current": {"snowfall": None}}) is False
+    assert weather.parse_precip({"current": {"snowfall": True}}) is False
+
+
+def test_parse_precip_snow_ignores_fog_switch():
+    assert weather.parse_precip({"current": {"weather_code": 73}}, fog_visibility=0) is True
+
+
+def test_fetch_weather_requests_snowfall(monkeypatch):
+    seen = {}
+
+    class _Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"{}"
+
+    def fake(req, timeout=None):
+        seen["url"] = req.full_url
+        return _Resp()
+
+    monkeypatch.setattr(weather.urllib.request, "urlopen", fake)
+    weather._fetch_weather(lat=1, lon=2, tz="UTC")
+    assert "snowfall" in seen["url"]

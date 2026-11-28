@@ -234,6 +234,9 @@ its window. Checks, cheapest first:
 - A transient `-40214` right after a switch is normal; the daemon retries the status read once.
 - The log line is `light_trigger: turned on white lamp ...`; it is also written when the lamp
   was already on.
+- A vetoed lamp logs `light_trigger: white lamp for <camera> not lit (<type> event): daylight`
+  or `... rain, snow or fog`. That is `light_trigger.daylight: veto` or `weather: veto` working;
+  after rain or snow the lamp stays dark for `weather.clear_delay` (default 1800 s).
 - The lamp comes on late. The default (`mode: software`) toggles it when the polled event
   arrives, and on the C560WS `getEvents` lags the event by ~20 s (median), so a person
   walking past is often out of frame by then. `light_trigger: {window: ..., mode: firmware}`

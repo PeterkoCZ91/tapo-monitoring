@@ -578,13 +578,18 @@ battery_wake:               # optional; every key has the default shown
   event_wait: 75            # seconds to wait after a wake for events to end, at least 20
   frames: 6                 # frames cut from each clip
   send_clip: true           # send the clip as a reply to the photo
+  silent_hours: 48          # hours without a wake-up before a "silent" notice; 0 turns it off
 ```
 
 For a battery camera that must never be woken by polling, such as the D205 doorbell. The
 monitor pings the camera and logs in once when it wakes by itself. A ring is always sent;
 a person goes through the scorer; vehicles and motion-only events are dropped.
 `clip_video`, `sd_snapshot` and `mac` are not allowed with it, and `battery_wake` is only
-valid with this source. Details and limits:
+valid with this source. The battery level is read inside the login each wake already makes and
+produces operational notices (30 % and 15 %, the camera's own low-battery flag, silence of
+`silent_hours`); see
+[battery-doorbell-without-a-hub](battery-doorbell-without-a-hub.md#battery-and-silence-notices).
+Details and limits:
 [battery-doorbell-without-a-hub](battery-doorbell-without-a-hub.md).
 
 ### Tracking and detection policy
@@ -744,6 +749,43 @@ treated as "in the rain" when open-meteo reports precipitation at or above
 `precip_threshold`, a fog weather code (45/48) or a visibility under `FOG_VISIBILITY_M`
 metres (environment variable, default 1000; `0` turns the fog condition off). Use of the
 weather needs the top-level `location:` block — without it the weather check is skipped.
+
+### White lamp vetoes (`light_trigger`)
+
+```yaml
+location: {lat: 50.0, lon: 14.0, tz: Europe/Prague}   # example values
+weather: {clear_delay: 1800}
+
+cameras:
+  - name: garden
+    light_trigger:
+      window: "21:00-06:00"
+      types: [person]
+      mode: software          # the default; both vetoes need it
+      weather: veto           # off (default) | veto
+      daylight: veto          # off (default) | veto
+```
+
+Both keys default to `off` and are rejected with `mode: firmware`, where the camera lights the
+lamp itself.
+
+- `weather: veto` keeps the lamp dark while it rains, snows or is foggy (same wet test as the
+  weather policy above) and for `weather.clear_delay` seconds (default 1800) after the last wet
+  reading, since the lamp then only lights falling drops. Snow counts as wet: a snow weather
+  code (WMO 71, 73, 75, 77, 85, 86) or any non-zero `snowfall` from the weather source. Under snow
+  the lamp mostly lights flakes, which also lowers the person score, so a lamp that stays dark in
+  snow loses little. `weather.clear_delay` is shared with the rain policy; 900 s is a reasonable
+  value if the lamp should return sooner after snow stops. It needs top-level `location.lat` and
+  `location.lon`; the configuration is refused without them. The control pass fetches the weather
+  (at most every `weather.poll_interval`); an event only reads the stored result, so a slow weather
+  service never delays an alert, and a veto that raises an error lights the lamp.
+- `daylight: veto` never lights the lamp between sunrise and sunset, using the same astral night
+  as `night_only`.
+
+The photo alert is sent either way. A refusal is logged as
+`light_trigger: white lamp for <camera> not lit (<type> event): <reason>`, where the reason is
+`daylight` or `rain, snow or fog`. See also
+[observability](observability.md) and [troubleshooting](troubleshooting.md).
 
 ### Live, SD and local-recorder media
 
