@@ -1,3 +1,23 @@
+# Upgrading to 0.16.1
+
+No action is needed when coming from 0.16.0: install the new package and restart. Everything
+new is off unless set.
+
+- **New opt-ins:** `light_trigger.weather: veto` keeps the white lamp dark in rain, snow and
+  fog (needs `location:`); `light_trigger.daylight: veto` keeps it dark between sunrise and
+  sunset; a `batterywake` camera now announces a low battery and a long silence (set
+  `battery_wake.silent_hours: 0` to turn the silence notice off); per-camera
+  `outage_notices: false` stops the "unreachable / back online" notices for sites watched by an
+  external pinger. See the [configuration reference](configuration.md).
+- **`tools/host_watch.sh` messages are grouped.** Targets that fail in the same pass produce
+  one message, and their recoveries one more. If you relied on one message per target, nothing
+  breaks, but alert counting by message changes. `WATCH_CONTROL` and `,requires=<name>` are new
+  and optional.
+- **Reolink alert photos:** the first frame is now taken from a keyframe, which ends the grey
+  photo some Reolink streams produced. No setting is involved.
+- **Telegram retries for battery notices:** a battery or silence notice that Telegram did not
+  accept is logged as not delivered and sent again on the next pass.
+
 # Upgrading to 0.16.0
 
 No action is needed when coming from 0.14.0 (0.15 was never published; this release
