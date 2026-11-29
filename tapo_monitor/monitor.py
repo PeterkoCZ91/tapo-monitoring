@@ -165,6 +165,29 @@ def _fmt_audit_value(value):
     return shlex.quote(str(value))
 
 
+# Drop reasons that say the scorer looked and found nobody; the others (a burst or follow-up
+# that already alerted, a pan-limit window, a missing frame) are not a verdict on the person.
+_LAMP_CANCEL_REASONS = ("below_threshold", "fallback_below_threshold", "empty")
+
+
+def _lamp_cancel_hook(cfg, event, etype, path, action, reason=None):
+    """light_trigger.cancel_on_drop: a decisive drop ends the lamp our trigger lit early."""
+    try:
+        lt = getattr(cfg, "light_trigger", None)
+        if (lt is None or getattr(lt, "cancel_on_drop", "off") != "drop"
+                or getattr(lt, "mode", "software") != "software"):
+            return
+        start = event.get("start_time")
+        if action == "send":
+            camera.confirm_triggered_lamp(cfg.name, start)
+        elif (action == "drop" and etype == "person" and path in ("live", "sd")
+                and reason in _LAMP_CANCEL_REASONS):
+            camera.cancel_triggered_lamp(cfg.name, start, "drop on " + path,
+                                         grace=float(getattr(lt, "cancel_grace", 0) or 0))
+    except Exception:  # noqa: BLE001 - never delay or break an alert
+        pass
+
+
 def audit_event(cfg, event, etype, path, action, *, score=None, threshold=None,
                 telegram=None, reason=None, extra=None):
     """Log one structured ``audit`` line.
@@ -209,6 +232,7 @@ def audit_event(cfg, event, etype, path, action, *, score=None, threshold=None,
         if value is not None and str(key).replace("_", "").isalnum():
             parts.append(f"{key}={_fmt_audit_value(value)}")
     log.info("audit %s", " ".join(parts))
+    _lamp_cancel_hook(cfg, event, etype, path, action, reason)
     zone_observe = getattr(score, "zone_observe", None)
     if zone_observe and action == "send":
         # scorer.alert_zones_mode observe: the zone would have dropped the person of the
@@ -466,8 +490,11 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                     else:
                         lamp_triggered = trigger_whitelamp(cam)
                     if lamp_triggered:
-                        camera.note_whitelamp(cfg.name, now,
-                                              now + (force_time or camera.LAMP_DEFAULT_FORCE_TIME))
+                        lit_until = now + (force_time or camera.LAMP_DEFAULT_FORCE_TIME)
+                        camera.note_whitelamp(cfg.name, now, lit_until)
+                        if getattr(lt, "cancel_on_drop", "off") == "drop":
+                            camera.note_triggered_lamp(cfg.name, event.get("start_time"), cam,
+                                                       lit_until, lit_from=now)
                         log.info("light_trigger: turned on white lamp for %s (%s)", cfg.name, etype)
         event_flags = detection.event_flags(event)
         defer_motion = (

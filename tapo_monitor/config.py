@@ -35,6 +35,7 @@ LIGHT_TRIGGER_TYPES = {"person", "motion", "pet", "tamper", "vehicle"}
 LIGHT_TRIGGER_MODES = ("software", "firmware")
 LIGHT_TRIGGER_WEATHER = ("off", "veto")
 LIGHT_TRIGGER_DAYLIGHT = ("off", "veto")
+LIGHT_TRIGGER_CANCEL = ("off", "drop")
 HOLD_EXPIRY_POLICIES = {"off", "observe", "send"}
 FEATURE_MODES = {"enforce", "observe"}
 SD_FRAME_PICKS = {"sharpest", "largest", "tallest"}
@@ -258,6 +259,12 @@ class LightTriggerConfig:
     # astral night of the NIGHT_* settings / ``location:``, the same one ``night_only``
     # uses), whatever the motion. Software mode only.
     daylight: str = "off"
+    # "drop": the software trigger lights the lamp on the camera's own flag, before the
+    # scorer has decided; when the scorer then drops that same incident (person events, live
+    # or SD path) the lamp is switched off again, ``cancel_grace`` seconds later. Software
+    # mode only. "off" keeps the lamp lit for its whole on-time.
+    cancel_on_drop: str = "off"
+    cancel_grace: float = 0.0
 
 
 @dataclass
@@ -1349,8 +1356,21 @@ def _light_trigger(data, where):
         if daylight_mode == "veto" and mode != "software":
             raise ConfigError(f"{where}: 'light_trigger.daylight: veto' needs mode: software "
                               "(in firmware mode the camera lights the lamp itself)")
+        cancel_mode = data.get("cancel_on_drop", "off")
+        if cancel_mode is False or cancel_mode is None:
+            cancel_mode = "off"
+        if cancel_mode not in LIGHT_TRIGGER_CANCEL:
+            raise ConfigError(f"{where}: 'light_trigger.cancel_on_drop' must be one of "
+                              f"{', '.join(LIGHT_TRIGGER_CANCEL)}")
+        if cancel_mode == "drop" and mode != "software":
+            raise ConfigError(f"{where}: 'light_trigger.cancel_on_drop: drop' needs mode: software "
+                              "(in firmware mode the camera lights the lamp itself)")
+        cancel_grace = _check_number(data, "cancel_grace", 0, "light_trigger", minimum=0)
+        if cancel_grace > 300:
+            raise ConfigError(f"{where}: 'light_trigger.cancel_grace' must be at most 300 seconds")
         return LightTriggerConfig(enabled=enabled, window=window, types=tuple(raw_types),
-                                  mode=mode, weather=weather_mode, daylight=daylight_mode)
+                                  mode=mode, weather=weather_mode, daylight=daylight_mode,
+                                  cancel_on_drop=cancel_mode, cancel_grace=float(cancel_grace))
     raise ConfigError(f"{where}: 'light_trigger' must be a string or mapping")
 
 

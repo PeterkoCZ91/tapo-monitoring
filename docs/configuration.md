@@ -795,6 +795,34 @@ lamp itself.
 - `daylight: veto` never lights the lamp between sunrise and sunset, using the same astral night
   as `night_only`.
 
+### Switching the lamp off again (`light_trigger.cancel_on_drop`)
+
+```yaml
+cameras:
+  - name: garden
+    light_trigger:
+      window: "21:00-06:00"
+      types: [person]
+      cancel_on_drop: drop    # off (default) | drop
+      cancel_grace: 0         # whole seconds to wait before switching off (0-300, default 0)
+```
+
+In software mode the lamp goes on about 2 s after the camera's own person flag, but the scorer
+decides 6-8 s later, and some of those flags turn out to be nothing. With `cancel_on_drop: drop`
+the fast start is kept and the lamp is switched off again when the scorer drops the same
+incident: a `person` drop on the live or SD path whose reason is `below_threshold`,
+`fallback_below_threshold` or `empty`. Drops of other incidents, sampler or hub drops, a drop
+because a burst or follow-up already alerted, and an event that has since been sent do not touch
+the lamp. With `cancel_grace` the switch-off waits that many seconds on a background thread and
+is skipped if a send for the incident arrives meanwhile.
+
+`off` keeps today's behaviour (the lamp stays lit for its whole on-time). `drop` needs
+`mode: software` and is refused with `mode: firmware`. The trade-off: the lamp may still flash
+for the 6-8 s the scorer needs, and a lamp that was already lit by something else when the
+trigger fired is treated as ours and is switched off too. The switch-off reads the lamp state
+first, never fires on a dark lamp, never delays or fails an alert, and is logged as
+`light_trigger: turned off white lamp for <camera> (drop on <path>)`.
+
 The photo alert is sent either way. A refusal is logged as
 `light_trigger: white lamp for <camera> not lit (<type> event): <reason>`, where the reason is
 `daylight` or `rain, snow or fog`. See also

@@ -413,6 +413,77 @@ def whitelamp_seen(client, camera, event_start, *, now=None, force_time=None,
     return on
 
 
+# Per camera: the last lamp our own software trigger switched on (see monitor._process),
+# so a later "drop" of the same incident can switch it off again (cancel_on_drop).
+_lamp_triggers: dict = {}
+_lamp_triggers_guard = threading.Lock()
+
+
+def note_triggered_lamp(camera, event_start, client, lit_until, *, lit_from=None):
+    """Remember that our trigger lit ``camera``'s lamp for the incident at ``event_start``."""
+    with _lamp_triggers_guard:
+        _lamp_triggers[camera] = {
+            "start": event_start, "client": client, "lit_until": float(lit_until),
+            "lit_from": float(_time.time() if lit_from is None else lit_from),
+            "cancelled": False, "confirmed": False}
+
+
+def confirm_triggered_lamp(camera, event_start):
+    """A send for the incident: a cancel still waiting out its grace must not fire."""
+    with _lamp_triggers_guard:
+        state = _lamp_triggers.get(camera)
+        if state and state["start"] == event_start:
+            state["confirmed"] = True
+
+
+def _cut_lamp_span(camera, now):
+    spans = _lamp_spans.get(camera)
+    if spans and spans[-1][1] > now:
+        spans[-1] = (spans[-1][0], max(spans[-1][0], now))
+
+
+def cancel_triggered_lamp(camera, event_start, reason="drop", *, grace=0.0, now=None):
+    """Switch the lamp off again if our trigger lit it for this very incident.
+
+    A no-op for any other incident, a lamp that is no longer ours to cancel (past its
+    on-time, already cancelled) or when nothing was triggered. With ``grace`` the switch-off
+    runs on a short daemon thread after that many seconds, unless a send for the incident
+    arrived meanwhile. Never raises and never blocks the caller beyond the claim.
+    Returns True when a cancel was started.
+    """
+    try:
+        now = _time.time() if now is None else now
+        with _lamp_triggers_guard:
+            state = _lamp_triggers.get(camera)
+            if (not state or state["start"] != event_start or state["cancelled"]
+                    or state["confirmed"] or state["lit_until"] <= now):
+                return False
+            state["cancelled"] = True
+        client = state["client"]
+
+        def run():
+            try:
+                if grace:
+                    _time.sleep(grace)
+                    with _lamp_triggers_guard:
+                        if state["confirmed"]:
+                            state["cancelled"] = False
+                            return
+                if turn_off_whitelamp(client):
+                    _cut_lamp_span(camera, _time.time())
+                    log.info("light_trigger: turned off white lamp for %s (%s)", camera, reason)
+            except Exception:  # noqa: BLE001 - a lamp nicety must never break anything
+                log.warning("light_trigger: lamp cancel failed for %s", camera)
+
+        if grace:
+            threading.Thread(target=run, name="lamp-cancel", daemon=True).start()
+        else:
+            run()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 _lamp_locks: dict = {}
 _lamp_locks_guard = threading.Lock()
 LAMP_LOCK_TIMEOUT = 20.0
@@ -650,3 +721,35 @@ def recording_key(cfg, root=None):
         if best_mtime is None or mtime > best_mtime:
             best, best_mtime = host, mtime
     return best
+
+
+def turn_off_whitelamp(client):
+    """Turn the white lamp off if it is on. Never raises; True when it is off afterwards.
+
+    Same per-camera lock and read-first rule as :func:`trigger_whitelamp`: the reverse call
+    is a toggle, so it is only fired on a lamp read as lit.
+    """
+    try:
+        lock = _lamp_lock(client)
+        if not lock.acquire(timeout=LAMP_LOCK_TIMEOUT):
+            log.warning("failed to turn off whitelamp: another lamp request is still running")
+            return False
+        try:
+            status = client.getWhitelampStatus()
+            if not isinstance(status, dict):
+                log.warning("failed to turn off whitelamp: status unreadable")
+                return False
+            if status.get("status") not in (1, "1", True):
+                return True  # already off
+            if hasattr(client, "reverseWhitelampStatus"):
+                client.reverseWhitelampStatus()
+                return True
+            if hasattr(client, "setForceWhitelampState"):
+                client.setForceWhitelampState(False)
+                return True
+            return False
+        finally:
+            lock.release()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("failed to turn off whitelamp: %s", logsafe.describe(exc))
+        return False

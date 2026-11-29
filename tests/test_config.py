@@ -1802,3 +1802,28 @@ def test_light_trigger_weather_veto_needs_software_mode_and_a_known_value():
                   {"window": "00:30-04:30", "weather": "sometimes"}):
         with pytest.raises(cfg.ConfigError):
             cfg.load_config_from_dict({"cameras": [dict(base, light_trigger=light)]})
+
+
+def test_light_trigger_cancel_on_drop_defaults_off_and_parses():
+    base = {"name": "a", "host": "203.0.113.10"}
+    off = cfg.load_config_from_dict({"cameras": [dict(base, light_trigger="00:30-04:30")]})
+    assert off.cameras[0].light_trigger.cancel_on_drop == "off"
+    assert off.cameras[0].light_trigger.cancel_grace == 0
+    on = cfg.load_config_from_dict({"cameras": [dict(
+        base, light_trigger={"window": "00:30-04:30", "cancel_on_drop": "drop",
+                             "cancel_grace": 3})]})
+    assert on.cameras[0].light_trigger.cancel_on_drop == "drop"
+    assert on.cameras[0].light_trigger.cancel_grace == 3
+    yaml_off = cfg.load_config_from_dict({"cameras": [dict(
+        base, light_trigger={"window": "00:30-04:30", "cancel_on_drop": False})]})
+    assert yaml_off.cameras[0].light_trigger.cancel_on_drop == "off"
+
+
+def test_light_trigger_cancel_on_drop_needs_software_mode_and_valid_values():
+    base = {"name": "a", "host": "203.0.113.10"}
+    for light in ({"window": "00:30-04:30", "mode": "firmware", "cancel_on_drop": "drop"},
+                  {"window": "00:30-04:30", "cancel_on_drop": "sometimes"},
+                  {"window": "00:30-04:30", "cancel_grace": -1},
+                  {"window": "00:30-04:30", "cancel_grace": 9999}):
+        with pytest.raises(cfg.ConfigError):
+            cfg.load_config_from_dict({"cameras": [dict(base, light_trigger=light)]})

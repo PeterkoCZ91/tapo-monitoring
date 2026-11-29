@@ -26,6 +26,11 @@ All notable changes to this project are documented here.
 ## [0.16.1] - 2026-11-29
 
 ### Added
+- `light_trigger.cancel_on_drop: drop` (software mode only, opt-in) with an optional
+  `cancel_grace` (seconds, default 0): the lamp still starts on the camera's own person flag,
+  but is switched off again when the scorer drops that same incident (person, live or SD path,
+  below threshold or empty scene). The default `off` is unchanged. The lamp may still flash for
+  the seconds the scorer needs to decide.
 - `clip_source: reolink_sd` (Reolink cameras, opt-in): the alert clip is read from the camera's
   SD card over Baichuan, so it has the sound that RTSP lacks. The HEVC video and AAC audio are
   remuxed by the monitor and then transcoded as usual; the download uses its own short login,
