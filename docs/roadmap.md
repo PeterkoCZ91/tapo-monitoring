@@ -39,7 +39,7 @@ private operator notes.
 
 ## Where it stands
 
-The latest release is **0.16.0** (2026-11-21); 0.15 was never published and its changes are in 0.16.0. Details per version are in the
+The latest release is **0.16.1** (2026-11-29); 0.15 was never published and its changes are in 0.16.0. Details per version are in the
 [changelog](../CHANGELOG.md).
 
 | Capability | State |
@@ -58,7 +58,7 @@ The latest release is **0.16.0** (2026-11-21); 0.15 was never published and its 
 | Problems-only daily digest | Released opt-in (0.11.0); soak open |
 | Night-vision mode drift and a log of a white lamp lit for no cause | Released in 0.16.0 (log and ledger only), **not accepted** (see theme C) |
 | Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; soaked on one doorbell outside the fleet. A real doorbell press was answered end to end (ring detected, clip fetched, sharpest frame picked, Telegram delivery about a minute after the press); not accepted until the candidate below has soaked |
-| White lamp `weather: veto` and `daylight: veto`, battery level and silence notices for `batterywake`, grouped host-watch messages (`WATCH_CONTROL`, `requires=`) and `outage_notices` | In the unreleased candidate, soaking on the fleet; not yet published. The lamp veto now counts snow (WMO snow codes or non-zero snowfall) as wet, a failed battery or silence notice is retried, and Reolink alert photos skip to a keyframe |
+| White lamp `weather: veto` and `daylight: veto`, battery level and silence notices for `batterywake`, grouped host-watch messages (`WATCH_CONTROL`, `requires=`) and `outage_notices` | Released in 0.16.1 after a soak on the fleet; not accepted yet. The lamp veto now counts snow (WMO snow codes or non-zero snowfall) as wet, a failed battery or silence notice is retried, and Reolink alert photos skip to a keyframe |
 | Any OpenAI-compatible vision endpoint for captions | Released opt-in in 0.16.0 (contributed in issue 9) |
 | A vision model as a scorer shadow target (`tools/vision_shadow.py`) | Released in 0.16.0; a local model runs as a shadow on one scorer host, on 80 hand labels it never raised a false alarm but missed a quarter of the persons, so it is a second opinion, not a replacement |
 | Daily review digest to the log only (`TAPO_REVIEW_DIGEST_LOG_ONLY`) | Released opt-in in 0.16.0 |

@@ -56,6 +56,10 @@ see [camera reports](https://github.com/PeterkoCZ91/tapo-monitoring/blob/main/do
 
 ## What's new
 
+**0.16.1** adds battery level and silence notices for a `batterywake` camera, a white lamp
+that stays dark in rain, snow or fog (`light_trigger.weather: veto`) and in daylight
+(`light_trigger.daylight: veto`), grouped host-watch messages with control targets and
+`requires=`, per-camera `outage_notices: false`, and a keyframe skip for Reolink alert photos;
 **0.16.0** adds an opt-in detection source for a sleeping battery doorbell (`batterywake`),
 any OpenAI-compatible vision endpoint for captions, a vision model as a scorer shadow target,
 the Tapo C100, lamp and night-vision checks in the digital twin, a stop guard that stops the

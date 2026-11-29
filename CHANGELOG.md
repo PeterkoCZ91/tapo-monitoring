@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-11-29
+
 ### Added
 - A `batterywake` camera now reports its battery. The level is read inside the login every
   wake already makes (no extra wake), a notice goes out once when it falls below 30 % and
