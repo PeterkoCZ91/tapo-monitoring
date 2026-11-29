@@ -547,3 +547,44 @@ def test_default_fetch_picks_the_url_for_clip_url_cameras(monkeypatch, tmp_path)
     alertclip.read_clip(_url_camera(), entry, work_dir=str(tmp_path))
     alertclip.read_clip(_camera(clip_video=True), entry, work_dir=str(tmp_path))
     assert used == ["url", "card"]
+
+
+# ---- clip_source: reolink_sd -------------------------------------------------------------
+
+def _reolink(**extra):
+    return _camera(detection={"sources": ["reolink"]}, clip_video=True, **extra)
+
+
+def test_clip_source_default_none_and_validated():
+    assert _camera().clip_source is None
+    assert _reolink(clip_source="reolink_sd").clip_source == "reolink_sd"
+    with pytest.raises(cfg.ConfigError, match="clip_source"):
+        _reolink(clip_source="sd")
+    with pytest.raises(cfg.ConfigError, match="needs detection source 'reolink'"):
+        _camera(detection={"sources": ["onvif"]}, clip_source="reolink_sd")
+
+
+def test_reolink_sd_is_due_like_a_card_clip_even_with_a_recorder():
+    cam = _reolink(clip_source="reolink_sd", clip_url="http://rec.example.invalid/c")
+    assert alertclip.due_at(cam, 1000) == (
+        1000 + cam.clip_seconds + cam.sd_fresh_guard + alertclip.DUE_MARGIN)
+    plain = _reolink(clip_url="http://rec.example.invalid/c")
+    assert alertclip.due_at(plain, 1000) == 1000 + plain.clip_seconds + alertclip.URL_MARGIN
+
+
+def test_fetch_reolink_sd_then_recorder_fallback(monkeypatch):
+    cam = _reolink(clip_source="reolink_sd", clip_url="http://rec.example.invalid/c")
+    calls = []
+    monkeypatch.setattr(alertclip.reolinksd, "fetch_sd_clip",
+                        lambda *a, **k: calls.append("sd") or (None, None))
+    monkeypatch.setattr(alertclip, "fetch_url",
+                        lambda *a, **k: calls.append("url") or ("/x.mp4", 5))
+    assert alertclip._fetch(cam, 1000, "/tmp", 2, 30, 60) == ("/x.mp4", 5)
+    assert calls == ["sd", "url"]
+    monkeypatch.setattr(alertclip.reolinksd, "fetch_sd_clip",
+                        lambda *a, **k: ("/sd.mp4", 7))
+    assert alertclip._fetch(cam, 1000, "/tmp", 2, 30, 60) == ("/sd.mp4", 7)
+    solo = _reolink(clip_source="reolink_sd")
+    monkeypatch.setattr(alertclip.reolinksd, "fetch_sd_clip",
+                        lambda *a, **k: (None, None))
+    assert alertclip._fetch(solo, 1000, "/tmp", 2, 30, 60) == (None, None)

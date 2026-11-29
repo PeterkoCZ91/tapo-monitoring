@@ -20,6 +20,7 @@ first, and the clip follows once the footage is available.
 | Source | Chosen when | Footage comes from | Due |
 | --- | --- | --- | --- |
 | **Camera card** | `clip_url` is not set; the camera needs `detection.sources` with `getevents` | The camera's SD card, read in a fresh subprocess like the card follow-up photo | `clip_seconds` + `sd_fresh_guard` + 9 s after the event start (about 100 s with the defaults) |
+| **Reolink SD card** | `clip_source: reolink_sd`; detection source `reolink` | The camera's SD card over Baichuan (TCP 9000), with the card's audio | like the camera card: `clip_seconds` + `sd_fresh_guard` + 9 s after the event start |
 | **HTTP recorder** | `clip_url` is set | `GET` on your own recorder service | `clip_seconds` + 10 s after the event start |
 
 The card read runs on the camera's card thread after that camera's SD follow-ups, so an
@@ -60,6 +61,24 @@ cameras:
 Other keys a camera needs (credentials, `reolink_triggers` and so on) are omitted here.
 `clip_url` works with the `reolink` and `lastalarm` sources, which have no readable card.
 
+A Reolink camera's RTSP streams carry no audio, but its SD recording does. To get sound in
+the clip, read the window from the card:
+
+```yaml
+    detection:
+      sources: [reolink]
+    clip_video: true
+    clip_source: reolink_sd
+    clip_url: https://recorder.example.invalid/clip   # optional fallback if the card read fails
+```
+
+The monitor downloads the window with its own short login (the event subscription is not
+touched), then remuxes the HEVC video and AAC audio and transcodes as usual. It needs
+`reolink-aio` 0.23 or newer, an SD card that records, and `ffmpeg`. Only HEVC cameras are
+supported. The camera's clock must match the monitor's (the window is requested in local
+time). The clip is due once the camera has closed the recording file; a failed read is
+retried once, then the `clip_url` recorder is tried when set.
+
 `ffmpeg` must be on the monitor host (it already is for the live snapshot).
 
 ## Options
@@ -73,6 +92,7 @@ All options are per camera.
 | `clip_pre_roll` | `2` | 0-10 | Seconds of footage before the event start. |
 | `clip_height` | `720` | 240-1080 | Output height in lines; the width follows the aspect ratio. |
 | `clip_url` | unset | `http://` or `https://` URL | A recorder that serves the clip; replaces the card as the source. |
+| `clip_source` | unset | `reolink_sd` | Read the clip, audio included, from a Reolink camera's SD card; needs detection source `reolink`. |
 | `clip_token_env` | unset | environment variable name | Its value is sent as `Authorization: Bearer <value>` to `clip_url`. |
 
 The clip is `clip_pre_roll` + `clip_seconds` long (32 s with the defaults). `clip_url` is
@@ -90,6 +110,8 @@ Invalid values stop the load with a `ConfigError`:
 - `<where>: 'clip_token_env' must be an environment variable name` (only the type is
   checked: the value must be a string; an unset or empty variable simply means no
   `Authorization` header is sent)
+- `<where>: 'clip_source' must be 'reolink_sd'`
+- `<where>: 'clip_source: reolink_sd' needs detection source 'reolink'`
 - `<where>: clip_video reads the camera's SD card and needs detection source 'getevents',
   or a recorder in 'clip_url'`
 

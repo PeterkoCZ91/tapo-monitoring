@@ -1890,7 +1890,7 @@ def test_api_auth_failure_enters_backoff_before_next_control_connect(monkeypatch
 # ── resolve_secrets (monkeypatched env) ──────────────────────────────────────
 
 def test_resolve_secrets_reads_env(monkeypatch):
-    monkeypatch.setenv("TG_TOKEN", "tok123")
+    monkeypatch.setenv("TG_TOKEN", "tk1")
     monkeypatch.setenv("TG_CHAT", "555")
     monkeypatch.setenv("GROQ_KEY", "gk789")
     monkeypatch.setenv("FACES", "12:alice")
@@ -1901,7 +1901,7 @@ def test_resolve_secrets_reads_env(monkeypatch):
         "cameras": [{"name": "a", "host": "203.0.113.10"}],
     })
     secrets = daemon.resolve_secrets(app)
-    assert secrets == {"telegram_token": "tok123", "telegram_chat": "555",
+    assert secrets == {"telegram_token": "tk1", "telegram_chat": "555",
                        "groq_key": "gk789", "face_names": {12: "alice"},
                        "vision": {"base_url": enrich.DEFAULT_BASE_URL,
                                   "model": enrich.DEFAULT_MODEL,

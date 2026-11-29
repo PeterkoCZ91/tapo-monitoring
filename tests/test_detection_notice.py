@@ -363,7 +363,7 @@ def test_control_loop_reads_and_announces_notice_only_switch(monkeypatch):
     def noop(*a, **k):
         return None
     daemon.loop_step(app, {}, state, now=1000,
-                     secrets={'telegram_token': 'test', 'telegram_chat': 'test'},
+                     secrets={'telegram_token': 'tt', 'telegram_chat': 'test'},
                      last_control=0, control_interval=60, run_control=control,
                      watchdog=noop, monitor=noop, drain=noop, sample=noop,
                      is_night=lambda: False, guard=noop, inspect=noop, digest=noop,

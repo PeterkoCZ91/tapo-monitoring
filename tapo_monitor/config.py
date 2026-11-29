@@ -393,6 +393,9 @@ class CameraConfig:
     # an optional bearer token from the env var clip_token_env.
     clip_url: str | None = None
     clip_token_env: str | None = None
+    # "reolink_sd": a Reolink camera's clip comes from its SD card over Baichuan (the card
+    # has audio, RTSP has none); clip_url, when set, is the fallback. Needs source reolink.
+    clip_source: str | None = None
     # False records every alert decision exactly as if it went out (sent log, cooldowns,
     # audit) but sends no photo to Telegram: a camera that is only collecting data. System
     # notices (privacy, outage, drift) still go out.
@@ -1575,6 +1578,9 @@ def _camera(data, index):
     clip_token_env = data.get("clip_token_env")
     if clip_token_env is not None and not isinstance(clip_token_env, str):
         raise ConfigError(f"{where}: 'clip_token_env' must be an environment variable name")
+    clip_source = data.get("clip_source")
+    if clip_source is not None and clip_source != "reolink_sd":
+        raise ConfigError(f"{where}: 'clip_source' must be 'reolink_sd'")
     night_vision = data.get("night_vision")
     if night_vision is not None and night_vision not in ("ir", "auto"):
         raise ConfigError(f"{where}: 'night_vision' must be 'ir' or 'auto'")
@@ -1649,7 +1655,11 @@ def _camera(data, index):
                               "not allowed")
     elif data.get("battery_wake") is not None:
         raise ConfigError(f"{where}: 'battery_wake' requires detection source 'batterywake'")
-    if clip_video and not clip_url and "getevents" not in detection.sources:
+    if clip_source and "reolink" not in detection.sources:
+        raise ConfigError(f"{where}: 'clip_source: reolink_sd' needs detection source "
+                          "'reolink'")
+    if (clip_video and not clip_url and not clip_source
+            and "getevents" not in detection.sources):
         raise ConfigError(f"{where}: clip_video reads the camera's SD card and needs "
                           "detection source 'getevents', or a recorder in 'clip_url'")
     rtsp_keyframes_only = _check_bool(
@@ -1840,6 +1850,7 @@ def _camera(data, index):
         clip_height=clip_height,
         clip_url=clip_url,
         clip_token_env=clip_token_env,
+        clip_source=clip_source,
         person_sensitivity=int(data["person_sensitivity"]) if data.get("person_sensitivity") is not None else None,
         night_only=_check_bool(data.get("night_only", False), "night_only", where),
         quiet_hours=quiet_hours,

@@ -26,6 +26,11 @@ All notable changes to this project are documented here.
 ## [0.16.1] - 2026-11-29
 
 ### Added
+- `clip_source: reolink_sd` (Reolink cameras, opt-in): the alert clip is read from the camera's
+  SD card over Baichuan, so it has the sound that RTSP lacks. The HEVC video and AAC audio are
+  remuxed by the monitor and then transcoded as usual; the download uses its own short login,
+  and a failed read falls back to the `clip_url` recorder when one is set. Needs `reolink-aio`
+  0.23 or newer. The default (no `clip_source`) is unchanged.
 - A `batterywake` camera now reports its battery. The level is read inside the login every
   wake already makes (no extra wake), a notice goes out once when it falls below 30 % and
   below 15 % (with a drain rate and days left once a day of readings exists), once when the

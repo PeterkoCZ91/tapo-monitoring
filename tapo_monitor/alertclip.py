@@ -31,7 +31,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import logsafe, notify, sdclip, sdworker
+from . import logsafe, notify, reolinksd, sdclip, sdworker
 
 log = logging.getLogger(__name__)
 
@@ -64,8 +64,9 @@ def start_from_incident(incident):
 
 def due_at(cfg, start):
     """When the clip window can be read: past the card's freshness guard, or just past
-    its end for a ``clip_url`` recorder. Pure."""
-    if cfg.clip_url:
+    its end for a ``clip_url`` recorder. A ``reolink_sd`` clip waits for the camera to close
+    its recording file, like a card clip. Pure."""
+    if cfg.clip_url and cfg.clip_source != "reolink_sd":
         return start + cfg.clip_seconds + URL_MARGIN
     return start + cfg.clip_seconds + cfg.sd_fresh_guard + DUE_MARGIN
 
@@ -149,7 +150,17 @@ def _unlink(path):
 
 
 def _fetch(cfg, start, out_dir, pre_roll, seconds, guard):
-    """The clip source the camera has: its ``clip_url`` recorder or its card."""
+    """The clip source the camera has: its Reolink card (audio), ``clip_url`` or its card.
+
+    ``clip_source: reolink_sd`` falls back to the ``clip_url`` recorder when the card read
+    fails and one is set.
+    """
+    if cfg.clip_source == "reolink_sd":
+        path, window_start = reolinksd.fetch_sd_clip(cfg, start, out_dir, pre_roll,
+                                                     seconds, guard)
+        if path or not cfg.clip_url:
+            return path, window_start
+        log.warning("clip %s: reolink SD gave no clip, trying the recorder", cfg.name)
     if cfg.clip_url:
         return fetch_url(cfg, start, out_dir, pre_roll, seconds, guard)
     return _fetch_card(cfg, start, out_dir, pre_roll, seconds, guard)

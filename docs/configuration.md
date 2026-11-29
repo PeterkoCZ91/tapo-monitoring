@@ -818,6 +818,7 @@ clip_pre_roll: 2
 clip_height: 720
 clip_url: null
 clip_token_env: null
+clip_source: null       # reolink_sd: Reolink clip (with audio) from the SD card
 ```
 
 - `sd_snapshot` gives confirmed events an event-time follow-up when the live frame fails or
@@ -882,6 +883,9 @@ clip_token_env: null
   minutes after the event. The queue is kept in memory: a restart drops the clips not
   yet sent, never an alert. Cameras that only collect data (`telegram_alerts: false`)
   send no clips.
+- `clip_source: reolink_sd` reads a Reolink camera's clip, audio included, from its SD card
+  over Baichuan (detection source `reolink`; `clip_url` is the fallback); see
+  [alert clips](alert-clips.md).
 - `clip_url` gives `clip_video` a recorder instead of the card, for a camera whose card
   cannot be read over the network (source `reolink`, `lastalarm`). The daemon asks
   `GET <clip_url>?start=<epoch>&pre=<clip_pre_roll>&seconds=<clip_seconds>` once the
