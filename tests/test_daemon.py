@@ -574,6 +574,26 @@ def test_crop_for_subject_vehicle_alert_picks_best_scoring_vehicle(monkeypatch, 
     assert x > 800 and y < 200
 
 
+def test_crop_for_subject_vehicle_alert_tolerates_none_score(monkeypatch, tmp_path):
+    cam = _cam(crop_to_subject=True, scorer={"url": "http://x/score"})
+    image = str(tmp_path / "frame.jpg")
+    open(image, "wb").write(b"frame")
+    result = {"w": 1280, "h": 720,
+              "vehicle_boxes": [[100, 400, 200, 480], [900, 100, 1100, 400]],
+              "vehicle_scores": [None, 0.5]}
+    rects = []
+
+    def fake_ffmpeg(src, out, rect):
+        rects.append(rect)
+        open(out, "wb").write(b"crop")
+
+    cropped = daemon.crop_for_subject(cam, image, str(tmp_path),
+                                      score_result=result, run_ffmpeg=fake_ffmpeg,
+                                      etype="vehicle")
+    assert cropped != image
+    assert rects[0][0] > 800
+
+
 def test_crop_for_subject_vehicle_alert_uses_vehicle_box_not_person_box(monkeypatch, tmp_path):
     # A single frame can hold both a person and a car. The person alert and the
     # vehicle alert are separate messages, and each must zoom on its own subject.

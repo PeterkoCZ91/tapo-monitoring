@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- `reachability: tcp` (default `ping`) probes the camera with a TCP connect to the API port
+  instead of ICMP, so the container needs no `CAP_NET_RAW`. The timeout is 1 s; a camera that
+  answers ping but has its API port closed counts as unreachable.
+
+### Fixed
+- Vehicle alerts crop to the best-scoring vehicle box and person alerts to the person box;
+  before, the person box won for both.
+
 ## [0.16.1] - 2026-11-29
 
 ### Added

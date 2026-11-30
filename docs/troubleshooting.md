@@ -30,7 +30,7 @@ core event path is stable.
 
 ## Camera unreachable
 
-The daemon pings before creating an authenticated client. If network reachability is down:
+The daemon pings before creating an authenticated client (with `reachability: tcp` it probes the API port instead of pinging). If network reachability is down:
 
 - verify camera power and physical link;
 - verify the monitoring host's route/VLAN/tunnel independently;

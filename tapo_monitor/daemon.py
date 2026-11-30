@@ -1857,15 +1857,19 @@ def crop_for_subject(cfg, image, out_dir, secrets=None, score_result=None, run_f
         # vehicle_scores is parallel to vehicle_boxes: crop to the best-scoring car.
         box = None
         scores = result.get("vehicle_scores") or []
-        ranked = sorted(
-            ((float(scores[i]) if i < len(scores) else 0.0), vb)
-            for i, vb in enumerate(vboxes))
-        if ranked:
-            _, best = ranked[-1]
+
+        def _score_at(i):
             try:
-                box = [float(v) for v in best]
+                return float(scores[i]) if i < len(scores) else 0.0
             except (TypeError, ValueError):
-                box = None
+                return 0.0
+
+        try:
+            if vboxes:
+                best = vboxes[max(range(len(vboxes)), key=_score_at)]
+                box = [float(v) for v in best]
+        except (TypeError, ValueError):
+            box = None
     else:
         # Person alerts (and callers without an explicit etype) only use the
         # person box. Without one the full frame is the honest photo.
@@ -2128,7 +2132,7 @@ def outbox_pass(app, state, *, now, secrets, box=None, probe=None, score_for_fn=
     def send_photo(entry, caption):
         return _deliver_alert_photo(cfg_by_name[entry.camera], secrets, entry.image, caption,
                                     score=_entry_score(entry), incident=entry.incident,
-                                    send_path="outbox")
+                                    send_path="outbox", etype=entry.etype)
 
     def archive_review(entry, meta):
         sentlog.archive_review_if_configured(entry.image, meta, now=now)

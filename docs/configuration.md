@@ -482,7 +482,7 @@ top-level `events_1` (OR of the lenses) plus `channels`, which audit lines show 
 `channels=1,2`.
 
 `reachability: tcp` is opt-in (default `ping`). It replaces the ICMP probe in the main
-loop with a TCP connect to the camera API port, so the container needs no `CAP_NET_RAW` and
+loop with a TCP connect to the camera API port (443), so the container needs no `CAP_NET_RAW` and
 a camera that answers TCP but drops ICMP still counts as up. The probe uses a 1 s timeout,
 matching ping, so a down camera costs no more per pass. A camera that answers ICMP but has
 its API port closed is treated as unreachable with this option, which is expected because
@@ -1079,6 +1079,9 @@ scorer:
 
 crop_to_subject: true
 ```
+
+With `crop_to_subject`, a vehicle alert crops to the best-scoring vehicle box and a person
+alert to the person box; when there is no such box the whole frame is sent.
 
 #### Scorer token (optional)
 
