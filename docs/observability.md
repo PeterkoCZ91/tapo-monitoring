@@ -214,6 +214,11 @@ candidates through the same scoring service, and feeds the ledger through exactl
 ingestion, storage and reporting contract (see
 [operations](operations.md#inspecting-alert-frames)).
 
+Drop and defer audit lines carry a `reason`, for example `below_threshold` (the score is
+under the gate) and `too_far` (with `min_person_height`: a person was found but the box is
+smaller than the configured fraction of the frame). `too_far` is recorded for the live defer
+and for an SD follow-up whose frames are all too small; the sampler path is not gated.
+
 ## Following one incident
 
 Every audit line about a camera event carries `incident=<camera>-<event start>`, and the

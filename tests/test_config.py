@@ -761,6 +761,16 @@ def test_camera_config_rejects_bad_sd_frame_pick_and_dense_start():
             {"cameras": [{"name": "a", "host": "203.0.113.10", "sd_frame_pik": "largest"}]})
 
 
+def test_camera_config_min_person_height_validation():
+    for bad in (True, "tall", 1.5, -0.1):
+        with pytest.raises(cfg.ConfigError, match="min_person_height"):
+            cfg.load_config_from_dict(
+                {"cameras": [{"name": "a", "host": "203.0.113.10", "min_person_height": bad}]})
+    ok = cfg.load_config_from_dict(
+        {"cameras": [{"name": "a", "host": "203.0.113.10", "min_person_height": 0.3}]})
+    assert ok.cameras[0].min_person_height == 0.3
+
+
 # ── sampler and scorer config ────────────────────────────────────────────────
 
 def test_sampler_scorer_defaults_off():

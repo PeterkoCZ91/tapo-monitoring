@@ -16,7 +16,7 @@ from datetime import datetime
 
 from . import camera, detection, enrich, logsafe, notify, scheduling, sentlog, snapshot
 from . import mqtt as mqtt_bridge
-from . import snapshot as snapshot_module
+from . import snapshot as snapshot_module  # run_monitor's ``snapshot`` argument shadows the module
 from .incident import incident_id
 from .snapshot import album_lens
 
@@ -254,15 +254,24 @@ def has_known_face(event, face_names=None):
     return any(face_names.get(fid) for fid in face_ids(event))
 
 
-def person_box_height_fraction(score, image, size):
-    """Person box height as a fraction of the frame, or None when unknown. Pure."""
+def person_box_height_fraction(score, image, size_fn=None):
+    """Person box height as a fraction of the frame, or None when unknown. Pure.
+
+    The frame height comes from the scorer answer (``score.heights``, kept next to
+    ``score.boxes``); ``size_fn`` (a ``() -> (w, h)`` probe, e.g. ffprobe) is only a
+    fallback when the answer carried none. A missing box or height is "unknown".
+    """
     box = (getattr(score, "boxes", None) or {}).get(image)
     if not box or len(box) != 4:
         return None
     try:
-        h = float(size[1])
+        h = (getattr(score, "heights", None) or {}).get(image)
+        if h is None and size_fn is not None:
+            size = size_fn()
+            h = size[1] if size else None
+        h = float(h)
         return (float(box[3]) - float(box[1])) / h if h > 0 else None
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OSError):
         return None
 
 
@@ -547,12 +556,8 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                     empty = s < cfg.scorer.threshold
                     if (not empty and etype == "person"
                             and getattr(cfg, "min_person_height", None)):
-                        try:
-                            size = snapshot_module.image_size(image)
-                        except (OSError, TypeError, ValueError):
-                            size = None
-                        height = (person_box_height_fraction(score, image, size)
-                                  if size else None)
+                        height = person_box_height_fraction(
+                            score, image, lambda: snapshot_module.image_size(image))
                         if height is not None and height < cfg.min_person_height:
                             log.info("defer %s: person too small (%.2f < %.2f of frame)",
                                      etype, height, cfg.min_person_height)

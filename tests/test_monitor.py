@@ -831,6 +831,60 @@ def test_run_monitor_defers_when_live_person_is_too_small(monkeypatch):
     assert deferred == [("person", False)]
 
 
+def _run_live_min_height(monkeypatch, score, probe):
+    sent = []
+    deferred = []
+    monkeypatch.setattr(monitor.notify, "send_photo", lambda *a, **k: sent.append(a) or True)
+    monkeypatch.setattr(monitor.enrich, "groq_describe", lambda *a, **k: "Person")
+    monkeypatch.setattr(monitor.snapshot, "image_size", probe)
+    cfg = config.load_config_from_dict(
+        {"cameras": [{"name": "a", "host": "203.0.113.10",
+                      "scorer": {"url": "http://127.0.0.1:8765/score", "threshold": 0.4},
+                      "min_person_height": 0.30}]}).cameras[0]
+
+    class Cam:
+        def getEvents(self):
+            return [_person_event(100)]
+
+    monitor.run_monitor(
+        Cam(), cfg, 0, now=1000, groq_key="k", telegram_token="t", telegram_chat="c",
+        snapshot=lambda cam, ev: "/tmp/live.jpg", time_str=lambda ev: "T",
+        score=score,
+        defer=lambda ev, et, live_sent: deferred.append((et, live_sent)))
+    return sent, deferred
+
+
+def test_run_monitor_min_person_height_keeps_frame_when_size_unknown(monkeypatch):
+    def score(image):
+        return 0.832
+    score.boxes = {"/tmp/live.jpg": [600, 320, 640, 360]}
+    sent, deferred = _run_live_min_height(monkeypatch, score, lambda p: (None, None))
+    assert len(sent) == 1
+    assert deferred == []
+
+
+def test_run_monitor_min_person_height_keeps_frame_without_box(monkeypatch):
+    def score(image):
+        return 0.832
+    score.boxes = {}
+    sent, deferred = _run_live_min_height(monkeypatch, score, lambda p: (1280, 720))
+    assert len(sent) == 1
+    assert deferred == []
+
+
+def test_run_monitor_min_person_height_prefers_scorer_height_over_probe(monkeypatch):
+    def boom(p):
+        raise AssertionError("ffprobe must not be called")
+
+    def score(image):
+        return 0.832
+    score.boxes = {"/tmp/live.jpg": [600, 320, 640, 360]}
+    score.heights = {"/tmp/live.jpg": 720}
+    sent, deferred = _run_live_min_height(monkeypatch, score, boom)
+    assert sent == []
+    assert deferred == [("person", False)]
+
+
 def test_run_monitor_observe_reports_sent_alert(monkeypatch):
     sent = []
     monkeypatch.setattr(

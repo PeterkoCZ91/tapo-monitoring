@@ -735,6 +735,50 @@ def test_select_recording_frame_falls_back_to_small_person_when_opted_in(monkeyp
     assert (image, s) == ("f0.jpg", 0.9)
 
 
+def test_select_recording_frame_ring_is_not_gated_by_min_person_height(monkeypatch):
+    # Battery-camera doorbell frames go through the same picker as "ring"; a small
+    # person box must not drop a ring as too_far.
+    cam = _cam(sd_snapshot=True, snapshot_source="sd",
+               scorer={"url": "http://x/score", "threshold": 0.4},
+               min_person_height=0.30)
+    monkeypatch.setattr(daemon.snapshot, "image_size", lambda p: (1280, 720))
+    actions = []
+    monkeypatch.setattr(daemon.monitor, "audit_event",
+                        lambda cfg, ev, etype, path, action, **kw: actions.append((action, kw.get("reason"))))
+
+    def score(f):
+        return 0.9
+    score.boxes = {"f0.jpg": [10, 300, 60, 330]}
+
+    image, s = daemon._select_recording_frame(
+        cam, event={"start_time": 1}, etype="ring", frames=["f0.jpg"],
+        score=score, blur_score=lambda f, box=None: 1.0, pick="largest")
+    assert (image, s) == ("f0.jpg", 0.9)
+    assert ("drop", "too_far") not in actions
+
+
+def test_select_recording_frame_uses_scorer_height_without_probing(monkeypatch):
+    # The scorer answer carries the frame height; ffprobe must not run when it does.
+    cam = _cam(sd_snapshot=True, snapshot_source="sd",
+               scorer={"url": "http://x/score", "threshold": 0.4},
+               min_person_height=0.30)
+
+    def boom(p):
+        raise AssertionError("ffprobe must not be called")
+    monkeypatch.setattr(daemon.snapshot, "image_size", boom)
+    monkeypatch.setattr(daemon.monitor, "audit_event", lambda *a, **kw: None)
+
+    def score(f):
+        return 0.9
+    score.boxes = {"f0.jpg": [10, 300, 60, 330]}
+    score.heights = {"f0.jpg": 720}
+
+    image, s = daemon._select_recording_frame(
+        cam, event={"start_time": 1}, etype="person", frames=["f0.jpg"],
+        score=score, blur_score=lambda f, box=None: 1.0, pick="largest")
+    assert (image, s) == (None, None)
+
+
 def test_select_recording_frame_audits_a_drop_only_when_no_frame_passes(monkeypatch):
     # A sequence whose best frame is sent is one send, not also a drop: soak and incident
     # reports would otherwise count the incident twice.

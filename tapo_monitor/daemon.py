@@ -1727,13 +1727,16 @@ def score_for(cfg: CameraConfig):
             result = score_remote(image_path)
         if result is not None:
             boxes[image_path] = scorer.subject_box(result)
+            heights[image_path] = result.get("h")
             face_boxes[image_path] = scorer.frame_faces(result)
         return (None if result is None
                 else scorer.subject_score(result, threshold=cfg.scorer.threshold))
 
     boxes: dict = {}   # frame path -> subject box; lets sharpness be judged on the subject
     face_boxes: dict = {}   # frame path -> face boxes (None = unknown), for sd_prefer_face
+    heights: dict = {}   # frame path -> frame height in px from the scorer answer
     score.boxes = boxes  # type: ignore[attr-defined]
+    score.heights = heights  # type: ignore[attr-defined]
     score.faces = face_boxes  # type: ignore[attr-defined]
     return score
 
@@ -3586,6 +3589,7 @@ class _Prescorer:
             return answer
 
         result.boxes = getattr(score, "boxes", None)
+        result.heights = getattr(score, "heights", None)
         self.score = result
 
     def submit(self, frame):
@@ -3674,36 +3678,42 @@ def _select_recording_frame(cfg, event, etype, frames, score, blur_score=None,
                      cfg.name, path, len(above) - len(steady))
             above = steady
     boxes = getattr(score, "boxes", None) or {}
-    if getattr(cfg, "min_person_height", None):
-        # All candidates in one sequence share a source, so measuring the first
-        # frame's size is enough. An unknown size or missing box is "unknown",
-        # not "too small": keep that frame instead of dropping the alert.
-        try:
-            size = snapshot.image_size(above[0][0])
-        except (OSError, TypeError, ValueError):
-            size = None
-        if size and size[1]:
-            close = []
-            for fs in above:
-                height = monitor.person_box_height_fraction(score, fs[0], size)
-                if height is None or height >= cfg.min_person_height:
-                    close.append(fs)
-            if not close:
-                if getattr(cfg, "min_person_height_fallback", False):
-                    log.info("frame selection %s [%s]: all %d frame(s) show only a "
-                             "distant person (min height %.2f); sending the closest "
-                             "available", cfg.name, path, len(above), cfg.min_person_height)
-                else:
-                    log.info("frame selection %s [%s]: all %d frame(s) show only a "
-                             "distant person (min height %.2f)", cfg.name, path, len(above),
-                             cfg.min_person_height)
-                    monitor.audit_event(cfg, event, etype, path, "drop",
-                                        score=max(s for _, s in above),
-                                        threshold=cfg.scorer.threshold, reason="too_far",
-                                        extra=audit_extra)
-                    return None, None
+    if etype == "person" and getattr(cfg, "min_person_height", None):
+        # One sequence comes from one source, so a single probe of the first frame's
+        # size serves every frame lacking a scorer-reported height. An unknown height
+        # or missing box is "unknown", not "too small": keep that frame.
+        probed: list = []
+
+        def probe(frame):
+            if not probed:
+                try:
+                    probed.append(snapshot.image_size(frame))
+                except (OSError, TypeError, ValueError):
+                    probed.append(None)
+            return probed[0]
+
+        close = []
+        for fs in above:
+            height = monitor.person_box_height_fraction(
+                score, fs[0], lambda: probe(above[0][0]))
+            if height is None or height >= cfg.min_person_height:
+                close.append(fs)
+        if not close:
+            if getattr(cfg, "min_person_height_fallback", False):
+                log.info("frame selection %s [%s]: all %d frame(s) show only a "
+                         "distant person (min height %.2f); sending the best "
+                         "available", cfg.name, path, len(above), cfg.min_person_height)
             else:
-                above = close
+                log.info("frame selection %s [%s]: all %d frame(s) show only a "
+                         "distant person (min height %.2f)", cfg.name, path, len(above),
+                         cfg.min_person_height)
+                monitor.audit_event(cfg, event, etype, path, "drop",
+                                    score=max(s for _, s in above),
+                                    threshold=cfg.scorer.threshold, reason="too_far",
+                                    extra=audit_extra)
+                return None, None
+        else:
+            above = close
     if getattr(cfg, "sd_prefer_face", False) and len(above) > 1:
         # A frame showing the person's face beats a bigger or sharper one of their back or
         # with the head cut off. Only a known answer counts, and only a face on the chosen

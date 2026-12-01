@@ -1520,6 +1520,8 @@ def _camera(data, index):
                                 "sd_frame_pick", where)
     min_person_height = data.get("min_person_height")
     if min_person_height is not None:
+        if isinstance(min_person_height, bool):
+            raise ConfigError(f"{where}: min_person_height must be a number")
         try:
             min_person_height = float(min_person_height)
         except (TypeError, ValueError):

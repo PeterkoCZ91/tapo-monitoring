@@ -938,7 +938,11 @@ clip_token_env: null
   whose box is smaller is deferred to the SD follow-up instead of sending an unreadable
   photo. When every follow-up frame is also too small, the follow-up records `too_far` and
   sends nothing. `min_person_height_fallback: true` sends the best small frame instead,
-  for cameras that cannot ever get a close view. Neither option changes the score gate.
+  for cameras that cannot ever get a close view; it is ignored without
+  `min_person_height`. Only `person` alerts are gated (not `ring`), only the live defer
+  and the SD follow-up (the sampler path is not gated), and the score gate is unchanged.
+  The frame height comes from the scorer answer; without it the size is probed with
+  ffprobe. A frame whose size or box is unknown is kept, never dropped as too small.
 
 - Before any pick, frames blurred by the camera's own movement (auto-track, a preset
   recall) are set aside, as long as at least one steady frame is left.
