@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-01
+
 ### Added
 - `reachability: tcp` (default `ping`) probes the camera with a TCP connect to the API port
   instead of ICMP, so the container needs no `CAP_NET_RAW`. The timeout is 1 s; a camera that

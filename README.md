@@ -56,6 +56,8 @@ see [camera reports](https://github.com/PeterkoCZ91/tapo-monitoring/blob/main/do
 
 ## What's new
 
+**0.16.2** adds an opt-in TCP reachability probe (`reachability: tcp`, no `CAP_NET_RAW` needed)
+and crops vehicle alerts to the vehicle box;
 **0.16.1** adds battery level and silence notices for a `batterywake` camera, a white lamp
 that stays dark in rain, snow or fog (`light_trigger.weather: veto`) and in daylight
 (`light_trigger.daylight: veto`), grouped host-watch messages with control targets and
