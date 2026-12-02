@@ -54,7 +54,7 @@ The latest release is **0.16.2** (2026-12-01); 0.15 was never published and its 
 | Watch zones, loitering and vehicle alerts | Released opt-in (0.9.0); MQTT Vehicle sensor 0.14.0 |
 | Home Assistant over MQTT discovery | Released (0.8.0) |
 | Network history, network diagnosis lines, camera address failover and MAC rediscovery | Released (0.13.0 for diagnosis and MAC rediscovery); helper-host MAC lookup across a subnet route (`mac_helper`) released opt-in in 0.16.0 |
-| Virtual PTZ endstops (stop guard) | Released through 0.16.0 (immediate Stop on uncommanded motion, `stop_rearm_quiet_s`, `recall_evidence`), **not accepted**: a 24 h soak of 0.16.0 still showed about 40 % failed Stop calls on a weak link, without an observed limit crossing (see theme C) |
+| Virtual PTZ endstops (stop guard) | Released through 0.16.0 (immediate Stop on uncommanded motion, `stop_rearm_quiet_s`, `recall_evidence`), **not accepted**: a 24 h soak of 0.16.0 still showed about 40 % failed Stop calls on a weak link, without an observed limit crossing. A six-day read of the one site that ran stop mode (2026-12-02) showed two thirds of the Stop calls failing and tracking held off for most of every day, again without a limit crossing, so recall mode is the recommended setting and stop mode is best-effort (see theme C) |
 | Problems-only daily digest | Released opt-in (0.11.0); soak open |
 | Night-vision mode drift and a log of a white lamp lit for no cause | Released in 0.16.0 (log and ledger only), **not accepted** (see theme C) |
 | Battery doorbell without a hub (`batterywake` source, Tapo D205) | Released opt-in in 0.16.0; soaked on one doorbell outside the fleet. A real doorbell press was answered end to end (ring detected, clip fetched, sharpest frame picked, Telegram delivery about a minute after the press); not accepted until the candidate below has soaked |
@@ -158,7 +158,7 @@ somewhere it must not.
 **Current state.** The stop guard is a deployed candidate, not accepted. Stop calls failed
 31–38 % of the time. On 2026-11-16 a read-outage tolerance was rejected (the lens moved
 during read outages, once past the limit), and the firmware tracker crossed the limit
-39–64 s after a verified tracking OFF. Both stop-mode sites run recall mode. 0.16.0
+39–64 s after a verified tracking OFF. The one site that ran stop mode again for the 0.16.0 soak went back to recall mode on 2026-12-02 (see the decision below). 0.16.0
 stops the lens at once on uncommanded motion and adds opt-in
 `stop_rearm_quiet_s`. Recall mode has an opt-in recall first
 (`recall_evidence: false`) that sends `GotoPreset` without the 3 s evidence grab. See [stop guard safety](stop-guard-safety.md).
@@ -170,9 +170,14 @@ Endstops (was 10.15):
 - [ ] Explain the observed limit crossings from natural episodes (a Stop acknowledgement
   does not prove the tracker stopped), then accept only after 24 hours with several real
   boundary interventions, no crossing and confirmed Stop and OFF in every episode.
-- [ ] Decide the stop guard's status from the soak evidence: if Stop calls keep failing
-  and the tracker still crosses the limit after a verified OFF, document recall mode as
-  the recommended setting and stop mode as best-effort, instead of another round of fixes.
+- [x] Decide the stop guard's status from the soak evidence (2026-12-02): over six days
+  about two thirds of the Stop calls failed and every episode was a lost position read
+  with the lens standing still, with no real limit crossing, while tracking was held off
+  for most of each day. The cause is the camera's ONVIF service (no link to Wi-Fi level or
+  to the monitor's own jobs). Recall mode is the recommended setting and stop mode is
+  best-effort, instead of another round of tuning. Open: why the failures step up and
+  down at fixed hours of the day, and whether a verified OFF physically stops the motor
+  (needs a night test).
 
 Alert delivery:
 
