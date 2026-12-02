@@ -3,4 +3,4 @@
 # Bump a line once the new release has soaked on the fleet, not before.
 pytapo==3.4.28
 onvif-zeep==0.2.12
-reolink-aio==0.21.18
+reolink-aio==0.23.1
