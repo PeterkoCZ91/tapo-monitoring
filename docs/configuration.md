@@ -934,6 +934,12 @@ clip_token_env: null
   same as without the option. It helps most on close cameras, where the tallest box is
   often someone's back or a body with the head cut off. Faces of people far away are
   rarely found.
+- `min_person_height` (off by default) is a fraction of the frame height. A live person
+  whose box is smaller is deferred to the SD follow-up instead of sending an unreadable
+  photo. When every follow-up frame is also too small, the follow-up records `too_far` and
+  sends nothing. `min_person_height_fallback: true` sends the best small frame instead,
+  for cameras that cannot ever get a close view. Neither option changes the score gate.
+
 - Before any pick, frames blurred by the camera's own movement (auto-track, a preset
   recall) are set aside, as long as at least one steady frame is left.
 
