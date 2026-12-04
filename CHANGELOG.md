@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-04
+
 ### Added
 - `min_person_height` and `min_person_height_fallback` (both off by default): a live person
   box smaller than the given fraction of the frame is deferred to the SD follow-up, and a

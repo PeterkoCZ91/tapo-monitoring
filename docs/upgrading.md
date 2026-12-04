@@ -1,3 +1,15 @@
+# Upgrading to 0.16.3
+
+No action is needed when coming from 0.16.2: install the new package and restart. The one new
+setting is off unless set.
+
+- **New opt-in:** `min_person_height` (a fraction of the frame height, 0 to 1) defers a live
+  person whose box is smaller to the SD follow-up instead of sending an unreadable photo.
+  `min_person_height_fallback: true` sends the best small frame when every follow-up frame is
+  also too small; without it such an event is logged as `too_far` and nothing is sent. Only
+  `person` alerts are gated, and the score threshold is unchanged. See the
+  [configuration reference](configuration.md).
+
 # Upgrading to 0.16.1
 
 No action is needed when coming from 0.16.0: install the new package and restart. Everything

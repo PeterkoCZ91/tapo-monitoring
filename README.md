@@ -56,6 +56,7 @@ see [camera reports](https://github.com/PeterkoCZ91/tapo-monitoring/blob/main/do
 
 ## What's new
 
+**0.16.3** adds an opt-in minimum person size (`min_person_height`): a small, distant live person is sent to the SD follow-up, and `min_person_height_fallback` decides whether the best small frame is sent when no close one exists;
 **0.16.2** adds an opt-in TCP reachability probe (`reachability: tcp`, no `CAP_NET_RAW` needed)
 and crops vehicle alerts to the vehicle box;
 **0.16.1** adds battery level and silence notices for a `batterywake` camera, a white lamp

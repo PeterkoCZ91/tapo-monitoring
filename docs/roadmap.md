@@ -39,7 +39,7 @@ private operator notes.
 
 ## Where it stands
 
-The latest release is **0.16.2** (2026-12-01); 0.15 was never published and its changes are in 0.16.0. Details per version are in the
+The latest release is **0.16.3** (2026-12-04); 0.15 was never published and its changes are in 0.16.0. Details per version are in the
 [changelog](../CHANGELOG.md).
 
 | Capability | State |
@@ -63,7 +63,7 @@ The latest release is **0.16.2** (2026-12-01); 0.15 was never published and its 
 | A vision model as a scorer shadow target (`tools/vision_shadow.py`) | Released in 0.16.0; a local model runs as a shadow on one scorer host, a week of shadow runs next to the production detector (RF-DETR Medium 896) with Qwen3-VL 8B (on the detector box crop) and 4B (whole frame), CPU only. The 4B on the whole frame often says no where the detector saw a real person, so it is not usable for vetoes. The 8B confirms detector boxes well, but its extra yes answers are not reliable (hand-labelled samples vary widely by scene and day), so there is no precision figure. Latency is about 12 s, so shadow or async only. A small model never vetoes alerts. Open: whole frame against crop on identical frames (running) |
 | Small persons below the detector threshold | Research, not scheduled. Hand labels show real small, distant persons scored low by the detector. A small crop classifier prototype (MobileNetV3-small on detector boxes, about 1-2 ms on CPU, 6 MB) helps in some runs but varies strongly between seeds with 26 positives, so it is not usable yet; it needs more per-box hand labels (target 60+) and more training data |
 | Reolink alert clips with audio (`clip_source: reolink_sd`) | In soak queue, not released. The RTSP stream carries no audio, the SD card recording does; the option is on a candidate branch |
-| Minimum person size (`min_person_height`): a live person frame smaller than a fraction of the frame height is deferred to the SD follow-up; `min_person_height_fallback` sends the best small frame instead of nothing | In soak, not released; off by default |
+| Minimum person size (`min_person_height`): a live person frame smaller than a fraction of the frame height is deferred to the SD follow-up; `min_person_height_fallback` sends the best small frame instead of nothing | Released in 0.16.3; off by default |
 | White lamp `light_trigger.cancel_on_drop` (switch the lamp off again when the scorer finds nobody) | In soak queue, not released; implemented on a candidate branch |
 | Daily review digest to the log only (`TAPO_REVIEW_DIGEST_LOG_ONLY`) | Released opt-in in 0.16.0 |
 | Tapo C100 4.0 | Documented in 0.16.0 ([notes](c100.md)); ran overnight in the daemon with Telegram alerts |
@@ -239,10 +239,10 @@ reolink-aio); a release is soaked on real cameras before the line is bumped. The
 [local API reference](tapo-local-api.md) is published (was 10.7); it records the tracker
 moving after a verified OFF (was 10.15).
 
-- [ ] Finish the contributor change for a minimum person size (`min_person_height`): it is in
-  a fleet soak and not released yet, and a failed size lookup or a missing box must never
+- [ ] Finish the contributor change for a minimum person size (`min_person_height`): it shipped
+  in 0.16.3 (opt-in), and a failed size lookup or a missing box must never
   drop a person. The TCP reachability probe (`reachability: tcp`) and cropping an alert to
-  the box of the class that raised it shipped in 0.16.2. Config-defined event profiles and
+  the box of the class that raised it shipped in 0.16.2; the minimum person size shipped in 0.16.3. Config-defined event profiles and
   an observe-only `camera_control` switch were not taken for now; the design from the
   issue stays valid.
 - [ ] Add the C120, C110 and D130 reports as model fixtures only once their event bits are
