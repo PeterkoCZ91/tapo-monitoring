@@ -239,12 +239,13 @@ reolink-aio); a release is soaked on real cameras before the line is bumped. The
 [local API reference](tapo-local-api.md) is published (was 10.7); it records the tracker
 moving after a verified OFF (was 10.15).
 
-- [ ] Finish the contributor change for a minimum person size (`min_person_height`): it shipped
-  in 0.16.3 (opt-in), and a failed size lookup or a missing box must never
-  drop a person. The TCP reachability probe (`reachability: tcp`) and cropping an alert to
-  the box of the class that raised it shipped in 0.16.2; the minimum person size shipped in 0.16.3. Config-defined event profiles and
-  an observe-only `camera_control` switch were not taken for now; the design from the
-  issue stays valid.
+- [x] The contributor change for a minimum person size (`min_person_height`) shipped in
+  0.16.3 (opt-in); a failed size lookup or a missing box never drops a person. Still open
+  from the same issue: the thresholds on the two sites that use it need a decision from real data, and
+  the live size gate has not yet logged a `too small` defer in production. Config-defined
+  event profiles and an observe-only `camera_control` switch were not taken for now; the
+  design from the issue stays valid. The TCP reachability probe and vehicle cropping
+  shipped in 0.16.2.
 - [ ] Add the C120, C110 and D130 reports as model fixtures only once their event bits are
   confirmed against the app; none has a built-in profile yet and only the D130 report
   carries events.
