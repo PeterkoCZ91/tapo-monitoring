@@ -426,3 +426,26 @@ def test_selfcheck_fails_when_mqtt_is_configured_without_paho(tmp_path, capsys, 
     monkeypatch.setattr(mqtt, "paho_available", lambda: True)
     assert cli.main(["selfcheck", str(config_path)]) == 0
     assert "mqtt: ok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cmd", ["run", "check", "selfcheck", "status", "twin-status"])
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_path_commands_help_prints_usage_and_exits_zero(cmd, flag, capsys, monkeypatch):
+    monkeypatch.chdir("/")
+    assert cli.main([cmd, flag]) == 0
+    out = capsys.readouterr()
+    assert "Usage:" in out.out
+    assert out.err == ""
+
+
+def test_top_level_help_exits_zero(capsys):
+    assert cli.main(["--help"]) == 0
+    assert "Usage:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cmd", ["run", "check"])
+def test_missing_config_is_a_one_line_error(cmd, tmp_path, capsys):
+    missing = str(tmp_path / "nope.yaml")
+    assert cli.main([cmd, missing]) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and missing in err[0]

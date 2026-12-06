@@ -634,8 +634,23 @@ def main(argv=None):
     cmd = argv[0] if argv else "run"
     path = argv[1] if len(argv) > 1 else "cameras.yaml"
 
+    # The path-taking commands would otherwise read the flag as a file name.
+    if cmd in ("--help", "-h") or (
+            cmd in ("run", "check", "selfcheck", "status", "twin-status")
+            and path in ("--help", "-h")):
+        print(__doc__)
+        return 0
+
+    if cmd == "run" and not os.path.isfile(path):
+        print(f"Error loading {path}: no such config file", file=sys.stderr)
+        return 2
     if cmd == "check":
-        return _check(path)
+        from .config import ConfigError
+        try:
+            return _check(path)
+        except (OSError, ConfigError) as exc:
+            print(f"Error loading {path}: {exc}", file=sys.stderr)
+            return 2
     if cmd == "version":
         return _version()
     if cmd == "selfcheck":

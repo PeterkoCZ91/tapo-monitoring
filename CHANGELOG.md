@@ -12,6 +12,10 @@ All notable changes to this project are documented here.
   `firmware changed <camera>: <old> -> <new>`, and the daily digest's firmware-change line
   now names the `tapo-monitor report` command to refresh that model's fixture. No new camera
   calls and no new Telegram message.
+### Fixed
+- `tapo-monitor run|check|selfcheck|status|twin-status --help` (and `-h`, and a bare `--help`) print the
+  usage and exit 0 instead of reading the flag as a file name. A missing config for `run` or
+  `check` is now a one-line error with exit code 2 instead of a traceback.
 
 ## [0.16.3] - 2026-12-04
 
