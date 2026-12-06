@@ -12,7 +12,8 @@ a time from the [configuration guide](configuration.md).
   camera's own detection list off the SD card; without one you get
   `STORAGE_NOT_EXIST` and no events. (Battery/hub cameras use a different path — see
   [battery cameras on a hub](battery-cameras-on-a-hub.md).)
-- Python 3.10+ and `ffmpeg` on the host.
+- Python 3.10+ (with `venv`), `ffmpeg` and `curl` on the host. Minimal images and fresh
+  installs often lack the last two (Debian/Ubuntu: `sudo apt install ffmpeg curl`).
 - A Telegram bot token and your chat id (create a bot with [@BotFather], send it a
   message, then read your chat id from `https://api.telegram.org/bot<TOKEN>/getUpdates`).
 - Camera credentials created in the Tapo app. **This is the step newcomers get wrong** —
@@ -65,7 +66,8 @@ tapo-monitor run   cameras.yaml    # starts the daemon in the foreground
 ```
 
 `check` validates the schema; it does not verify secret values. `selfcheck` checks
-host prerequisites and configured control credentials, but does not authenticate
+host prerequisites and that the credential variables are set (it fails and names any
+that are missing, so run it after the exports in step 3), but does not authenticate
 Telegram or RTSP. Confirm those values before starting `run`; repeated failed
 camera logins can trip a temporary lockout.
 
