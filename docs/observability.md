@@ -410,6 +410,10 @@ other path is 404 and only GET is answered. The payload is assembled from state 
 daemon already maintains: a request triggers no camera probe, and no secret, token,
 URL or camera address is ever included.
 
+A peer's host watch can use `/status` to detect a frozen loop (`,health=<url>,fresh=<seconds>`
+in `WATCH_TARGETS`, see `docs/operations.md`); for that the endpoint must be reachable from the
+peer, so set `status_bind` to a VPN address rather than leaving the loopback default.
+
 The server binds `127.0.0.1` unless `status_bind` says otherwise, and that default is
 deliberate — the endpoint has no authentication, so making it reachable beyond the
 host must be the operator's explicit decision (a VPN interface address, say), not

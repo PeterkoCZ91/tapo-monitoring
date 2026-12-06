@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- `host_watch.sh`: an optional `,fresh=<seconds>` on a `,health=` target also catches a frozen
+  daemon. Pointed at `/status`, the target is unhealthy when the last tick is older than the
+  bound (payload `now` minus `tick.at`, never the watcher's clock) and alerts as `stale_tick`.
+
 ## [0.16.3] - 2026-12-04
 
 ### Added

@@ -9,7 +9,7 @@
 # lives in each host's env file, never in this repository.
 #
 # Driven by /etc/tapo-monitor/host-watch.env (also the systemd unit's EnvironmentFile):
-#   WATCH_TARGETS   space-separated  name=ping_addr[,health=http://host:port/health]
+#   WATCH_TARGETS   space-separated  name=ping_addr[,health=http://host:port/health[,fresh=SECONDS]]
 #   WATCH_FAILS     consecutive misses before the first alert     (default 3)
 #   WATCH_COOLDOWN  seconds between repeat alerts while still down (default 1800)
 #   TAPO_ENV_FILE   env file carrying TELEGRAM_TOKEN / TELEGRAM_CHAT_ID
@@ -24,6 +24,16 @@
 # A target may carry ,requires=<other target's name>: while that earlier-listed target
 # misses its ping in this pass, the dependent one is skipped (its counters and episode
 # stay untouched). Use it for devices behind a gateway: no gateway, no verdict.
+#
+# A health target may add ,fresh=<seconds> (digits) to catch a FROZEN daemon, not only a
+# dead port: point health= at the daemon's /status endpoint (observability.status_port) and
+# the target is healthy only if the page parses and the last tick is at most <seconds> old,
+# measured as payload `now` minus `tick.at` (both the target's own clock, so a skewed clock
+# on either side cannot fake or hide staleness). A null tick counts as stale only once
+# `now - started_at` exceeds <seconds>. An unparseable body fails closed. A stale tick is
+# its own finding ("answers but its loop is not advancing", reason=stale_tick) on the same
+# health state and thresholds as a plain HTTP failure. Without health=, fresh= is ignored
+# and reported as a configuration error (exit status 1), the ping check still runs.
 #
 # Pings that become alert-worthy in the same pass go out as ONE message ("3 targets
 # unreachable at once"), and so do their recoveries: a shared cause (a site's mobile
@@ -165,8 +175,57 @@ ping_ok() {
   return 1
 }
 
+# $1 url  $2 optional freshness bound in seconds. Sets HEALTH_REASON on failure:
+# http_failure (HTTP/transport), bad_status (body unusable) or stale_tick.
 health_ok() {
-  curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null
+  local body verdict
+  HEALTH_REASON=ok
+  if [ -z "${2:-}" ]; then
+    curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null || { HEALTH_REASON=http_failure; return 1; }
+    return 0
+  fi
+  body=$(curl -fsS --max-time 10 "$1" 2>/dev/null) || { HEALTH_REASON=http_failure; return 1; }
+  verdict=$(fresh_verdict "$body" "$2")
+  case "$verdict" in
+    ok) return 0 ;;
+    stale) HEALTH_REASON=stale_tick ;;
+    *) HEALTH_REASON=bad_status ;;
+  esac
+  return 1
+}
+
+# Print ok|stale|bad for a /status body. Fail closed: anything unexpected is "bad".
+fresh_verdict() {
+  local body="$1" fresh="$2" out=""
+  if command -v jq >/dev/null 2>&1; then
+    out=$(printf '%s' "$body" | jq -r --argjson f "$fresh" '
+      if (.now | type) != "number" then "bad"
+      elif (.tick | type) == "object" and (.tick.at | type) == "number" then
+        (if (.now - .tick.at) <= $f then "ok" else "stale" end)
+      elif .tick == null and (.started_at | type) == "number" then
+        (if (.now - .started_at) > $f then "stale" else "ok" end)
+      else "bad" end' 2>/dev/null)
+  elif command -v python3 >/dev/null 2>&1; then
+    out=$(printf '%s' "$body" | python3 -c '
+import json, sys
+f = float(sys.argv[1])
+num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+try:
+    d = json.load(sys.stdin)
+    now, tick = d["now"], d.get("tick")
+    if not num(now):
+        print("bad")
+    elif isinstance(tick, dict) and num(tick.get("at")):
+        print("ok" if now - tick["at"] <= f else "stale")
+    elif tick is None and num(d.get("started_at")):
+        print("stale" if now - d["started_at"] > f else "ok")
+    else:
+        print("bad")
+except Exception:
+    print("bad")
+' "$fresh" 2>/dev/null)
+  fi
+  case "$out" in ok|stale) printf '%s' "$out" ;; *) printf bad ;; esac
 }
 
 minutes_since() {
@@ -278,12 +337,22 @@ for target in $TARGETS; do
     requires="${BASH_REMATCH[1]}"
     rest="${rest/,requires=${requires}/}"
   fi
+  fresh=""
+  if [[ "$rest" =~ ,fresh=([0-9]+)(,|$) ]]; then
+    fresh="${BASH_REMATCH[1]}"
+    rest="${rest/,fresh=${fresh}/}"
+  fi
   addr="${rest%%,*}"
   health=""
   case "$rest" in
     *,health=*) health="${rest#*,health=}" ;;
   esac
   slug="${name//[^a-zA-Z0-9_-]/_}"
+  if [ -n "$fresh" ] && [ -z "$health" ]; then
+    echo "host-watch: $name has fresh= without health=; ignoring fresh" >&2
+    failures=$((failures + 1))
+    fresh=""
+  fi
 
   if [ -n "$requires" ] && [ -n "${DOWN_NOW[$requires]:-}" ]; then
     echo "host-watch: $name skipped, requires $requires which is not answering observer=$ORIGIN"
@@ -295,14 +364,18 @@ for target in $TARGETS; do
       "🔴 host-watch: $name unreachable" \
       "🟢 host-watch: $name reachable again" ok
     if [ -n "$health" ]; then
-      if health_ok "$health"; then
+      if health_ok "$health" "$fresh"; then
         process "$slug.health" up \
           "🟠 host-watch: $name health check failing" \
           "🟢 host-watch: $name health check ok again"
+      elif [ "$HEALTH_REASON" = stale_tick ]; then
+        process "$slug.health" down \
+          "🟠 host-watch: $name answers but its loop is not advancing (stale tick, over ${fresh} s)" \
+          "🟢 host-watch: $name health check ok again" stale_tick
       else
         process "$slug.health" down \
           "🟠 host-watch: $name health check failing" \
-          "🟢 host-watch: $name health check ok again" http_failure
+          "🟢 host-watch: $name health check ok again" "$HEALTH_REASON"
       fi
     fi
   else

@@ -1769,6 +1769,21 @@ keep the verdicts honest:
 To let such a watcher own the "unreachable" message for cameras, set `outage_notices: false`
 on those cameras (see `docs/configuration.md`); the daemon still tracks and logs the outage.
 
+**A frozen daemon still answers.** A hung main loop keeps serving its last snapshot with
+HTTP 200, so a plain health URL cannot see it. Point `health=` at the daemon's `/status`
+endpoint (`docs/observability.md`) and add `,fresh=<seconds>`:
+`beta=198.51.100.20,health=http://198.51.100.20:8730/status,fresh=300`. The target is then
+healthy only if the body parses and the last tick is at most that many seconds old, judged
+as the payload's `now` minus `tick.at` (both the target's own clock, so clock skew between
+watcher and target is irrelevant). Before the first tick `tick` is `null`; that is healthy
+until `now - started_at` exceeds the bound. An unparseable body counts as unhealthy. A stale
+tick is reported as "answers but its loop is not advancing" with `reason=stale_tick` in the
+journal, on the same health state, `WATCH_FAILS` and `WATCH_COOLDOWN` as any other health
+failure; pick a bound comfortably above the longest tick (several poll intervals). `fresh=`
+works in either position relative to `health=` and `requires=`; without `health=` it is a
+configuration error (logged, exit status 1) and only the ping check runs. `jq` is used to
+read the body when installed, `python3` otherwise.
+
 A ping outage message ends with the minutes down, the cause of the failed echo and the
 observer (`seen from watcher-a`), and the journal lines carry `reason=` and `observer=`.
 `network_unreachable` or `dns_failure` means the watcher's own link is the likelier

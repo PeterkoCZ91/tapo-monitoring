@@ -64,6 +64,8 @@ case "$* $cfg" in
         if grep -qxF "${!#}" "$TEST_TMP/health-down"; then
             exit 22
         fi
+        # A /status body for the freshness tests; absent file = empty 200 as before.
+        if [[ -f "$TEST_TMP/health-body" ]]; then cat "$TEST_TMP/health-body"; fi
         ;;
 esac
 STUB
@@ -569,4 +571,130 @@ telegram_count() {
     run "$SCRIPT"
 
     assert_telegram_contains "cam health check failing"
+}
+
+# ── ,fresh=: a frozen daemon still answers HTTP ───────────────────────────────────────
+
+URL="http://192.0.2.1:8730/status"
+
+status_body() {  # <now> <tick.at|null> [started_at]
+    local tick="null"
+    [[ "$2" != null ]] && tick="{\"ok\": true, \"at\": $2}"
+    printf '{"started_at": %s, "now": %s, "tick": %s}' "${3:-1000}" "$1" "$tick" \
+        >"$TEST_TMP/health-body"
+}
+
+@test "fresh: a recent tick is healthy and silent" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    status_body 5000 4950
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_no_telegram
+}
+
+@test "fresh: a stale tick alerts with its own wording and reason" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    status_body 5000 4000
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_telegram_contains "host1 answers but its loop is not advancing"
+    assert_output_contains "reason=stale_tick"
+    assert_file_contains "$STATE_DIR/host1.health.miss" "1"
+}
+
+@test "fresh: the URL is not corrupted by the option, in either order" {
+    write_env "host1=192.0.2.1,fresh=120,health=$URL"
+    echo "$URL" >"$TEST_TMP/health-down"
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "host1 health check failing"
+    assert_output_contains "reason=http_failure"
+}
+
+@test "fresh: a null tick just after start is healthy" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    status_body 1050 null 1000
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_no_telegram
+}
+
+@test "fresh: a null tick long after start alerts" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    status_body 5000 null 1000
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "loop is not advancing"
+}
+
+@test "fresh: an unparseable body fails closed without crashing the pass" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120 host2=192.0.2.2"
+    echo "<html>not json" >"$TEST_TMP/health-body"
+
+    run "$SCRIPT"
+
+    assert_status 0
+    assert_telegram_contains "host1 health check failing"
+    assert_output_contains "reason=bad_status"
+}
+
+@test "fresh: a body without now fails closed" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    echo '{"tick": {"ok": true, "at": 1}}' >"$TEST_TMP/health-body"
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "host1 health check failing"
+}
+
+@test "fresh without health is a configuration error; ping still runs" {
+    write_env "host1=192.0.2.1,fresh=120 host2=192.0.2.2"
+    echo "192.0.2.2" >"$TEST_TMP/hosts-down"
+
+    run "$SCRIPT"
+
+    assert_status 1
+    assert_output_contains "fresh= without health="
+    assert_telegram_contains "host2 unreachable"
+}
+
+@test "fresh with requires: a down gateway still skips the freshness verdict" {
+    write_env "gate=192.0.2.9 cam=192.0.2.1,requires=gate,health=$URL,fresh=120"
+    echo "192.0.2.9" >"$TEST_TMP/hosts-down"
+    status_body 5000 1
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "gate unreachable"
+    [[ "$(telegram_messages)" != *cam* ]] || return 1
+}
+
+@test "fresh with requires: option order does not matter and stale still alerts" {
+    write_env "gate=192.0.2.9 cam=192.0.2.1,requires=gate,fresh=60,health=$URL"
+    status_body 5000 1
+
+    run "$SCRIPT"
+
+    assert_telegram_contains "cam answers but its loop is not advancing"
+}
+
+@test "fresh: recovery is announced once the tick advances again" {
+    write_env "host1=192.0.2.1,health=$URL,fresh=120"
+    status_body 5000 4000
+    run "$SCRIPT"
+    assert_telegram_contains "loop is not advancing"
+    : >"$TELEGRAM_LOG"
+
+    status_body 5100 5090
+    run "$SCRIPT"
+
+    assert_telegram_contains "host1 health check ok again"
 }
