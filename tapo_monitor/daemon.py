@@ -5201,6 +5201,7 @@ def process_digital_twin(app, cam_clients, state, *, now, secrets, probe=None):
             previous=state.twin_fleet.get(cfg.name),
         )
         entry["alerted_keys"] = sorted(alerted)
+        _log_firmware_change(cfg.name, entry, now)
         _record_light_states(state, cfg.name, state.twin_fleet.get(cfg.name), entry, now)
         _check_lamp_without_cause(state, cfg, plan, entry, now)
         warnings = capabilities.storage_warnings(snapshot_data)
@@ -5226,6 +5227,17 @@ def process_digital_twin(app, cam_clients, state, *, now, secrets, probe=None):
     if changed and state.twin_path:
         twin.save_state(state.twin_path, state.twin_fleet, logger=log)
     return state.twin_fleet
+
+
+def _log_firmware_change(name, entry, now):
+    """One INFO line when this probe saw a different firmware version than the last.
+
+    The twin already records the transition; this only makes it visible in the journal.
+    It reads the entry just built, so it fires once per change and never on first sight.
+    """
+    change = twin.last_firmware_change(entry)
+    if change is not None and change.get("at") == float(now):
+        log.info("firmware changed %s: %s -> %s", name, change.get("from"), change.get("to"))
 
 
 # getEvents reports about 13-20 s late; a detection this long before the lamp came on

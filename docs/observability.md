@@ -152,7 +152,15 @@ Each entry also has a `firmware` block — the firmware version and the auto-upg
 and time read by the last probe. `twin-status` and `probe` print it as a second table
 (`firmware`, `auto-upgrade`: `on (03:00)` / `off` / `unknown`, and the previous version
 after a change); the daily digest lists it as a detail line, plus any firmware change seen
-in the last 24 hours.
+in the last 24 hours, followed by a hint to refresh that model's camera report
+(`tapo-monitor report --host <camera-ip>`, see [camera reports](camera-reports.md)). The
+hint only names the command; nothing is run and no extra camera call is made.
+
+When a probe reads a different version than the previous one, the daemon logs one INFO
+line, `firmware changed <camera>: <old> -> <new>`. The first reading of a camera and an
+unreadable version never count as a change, and the previous version is kept in the state
+file, so a restart does not hide an update that happened while the daemon was down. There
+is no Telegram message of its own.
 
 ### One-shot probe
 

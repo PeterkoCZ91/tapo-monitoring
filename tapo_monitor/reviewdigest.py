@@ -331,6 +331,9 @@ def fleet_lines(health):
                for n, f in firmware.items() if isinstance(f.get("changed"), dict)]
     if changed:
         detail.append("firmware changed: " + "; ".join(changed))
+        # A hint only: nothing is run, and the camera is not contacted.
+        detail.append("refresh its fixture: tapo-monitor report --host <camera-ip>"
+                      " (see docs/camera-reports.md)")
 
     tick = health.get("tick") or {}
     if tick.get("ok") is False:

@@ -281,3 +281,101 @@ def test_digest_lines_without_firmware_say_nothing_about_it():
         "tick": {"ok": True}, "scorer": None, "recorder": None, "repairs": {},
     })
     assert "firmware" not in "\n".join(lines)
+
+
+# --- firmware watch: journal line, digest hint, restart --------------------------------
+
+def _watch_app():
+    return cfg.load_config_from_dict({
+        "observability": {"digital_twin": True, "probe_interval": 60},
+        "cameras": [{"name": "front", "host": "192.0.2.50"}],
+    })
+
+
+def _watch_state():
+    from tapo_monitor import daemon
+    state = daemon.MonitorState()
+    state.network_reachable["front"] = True
+    state.events_reachable["front"] = True
+    state.rtsp_reachable["front"] = True
+    return state
+
+
+def _probe_at(app, state, now, version):
+    from tapo_monitor import daemon
+    daemon.process_digital_twin(app, {"front": object()}, state, now=now, secrets={},
+                                probe=lambda *a, **k: _snapshot(version=version))
+
+
+def _watch_lines(caplog):
+    return [r.getMessage() for r in caplog.records if "firmware changed" in r.getMessage()]
+
+
+def test_first_sighting_logs_no_firmware_change(caplog):
+    caplog.set_level("INFO")
+    _probe_at(_watch_app(), _watch_state(), 100, FW_OLD)
+    assert _watch_lines(caplog) == []
+
+
+def test_unchanged_version_logs_nothing(caplog):
+    caplog.set_level("INFO")
+    app, state = _watch_app(), _watch_state()
+    _probe_at(app, state, 100, FW_OLD)
+    _probe_at(app, state, 200, FW_OLD)
+    assert _watch_lines(caplog) == []
+
+
+def test_changed_version_logs_exactly_one_info_line(caplog):
+    caplog.set_level("INFO")
+    app, state = _watch_app(), _watch_state()
+    _probe_at(app, state, 100, FW_OLD)
+    _probe_at(app, state, 200, FW_NEW)
+    _probe_at(app, state, 300, FW_NEW)
+    assert _watch_lines(caplog) == [f"firmware changed front: {FW_OLD} -> {FW_NEW}"]
+    record = next(r for r in caplog.records if "firmware changed" in r.getMessage())
+    assert record.levelname == "INFO"
+
+
+def test_model_without_a_readable_version_logs_nothing(caplog):
+    caplog.set_level("INFO")
+    app, state = _watch_app(), _watch_state()
+    _probe_at(app, state, 100, FW_OLD)
+    _probe_at(app, state, 200, None)
+    _probe_at(app, state, 300, FW_NEW)      # the unreadable probe replaced the entry
+    assert _watch_lines(caplog) == []
+
+
+def test_firmware_change_survives_a_restart(tmp_path, caplog):
+    caplog.set_level("INFO")
+    path = tmp_path / "twin.json"
+    app, state = _watch_app(), _watch_state()
+    _probe_at(app, state, 100, FW_OLD)
+    twin.save_state(str(path), state.twin_fleet)
+
+    restarted = _watch_state()          # a fresh process: only the file remembers FW_OLD
+    restarted.twin_fleet.update(twin.load_state(str(path)))
+    _probe_at(app, restarted, 500, FW_NEW)
+
+    assert _watch_lines(caplog) == [f"firmware changed front: {FW_OLD} -> {FW_NEW}"]
+
+
+def test_digest_names_the_report_command_after_a_firmware_change():
+    lines = reviewdigest.fleet_lines({
+        "cameras": {"front": {"reachable": True, "events": True,
+                              "firmware": {"version": FW_NEW, "auto_upgrade": None,
+                                           "changed": {"from": FW_OLD, "to": FW_NEW,
+                                                       "age_s": 60.0}}}},
+        "tick": {"ok": True}, "scorer": None, "recorder": None, "repairs": {},
+    })
+    text = "\n".join(lines)
+    assert "firmware changed: front" in text
+    assert "refresh its fixture: tapo-monitor report --host <camera-ip>" in text
+
+
+def test_digest_has_no_report_hint_without_a_change():
+    lines = reviewdigest.fleet_lines({
+        "cameras": {"front": {"reachable": True, "events": True,
+                              "firmware": {"version": FW_NEW, "auto_upgrade": None}}},
+        "tick": {"ok": True}, "scorer": None, "recorder": None, "repairs": {},
+    })
+    assert "tapo-monitor report" not in "\n".join(lines)

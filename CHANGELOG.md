@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 - `host_watch.sh`: an optional `,fresh=<seconds>` on a `,health=` target also catches a frozen
   daemon. Pointed at `/status`, the target is unhealthy when the last tick is older than the
   bound (payload `now` minus `tick.at`, never the watcher's clock) and alerts as `stale_tick`.
+- Camera firmware watch: a changed firmware version is logged once as
+  `firmware changed <camera>: <old> -> <new>`, and the daily digest's firmware-change line
+  now names the `tapo-monitor report` command to refresh that model's fixture. No new camera
+  calls and no new Telegram message.
 
 ## [0.16.3] - 2026-12-04
 
