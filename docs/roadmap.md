@@ -252,8 +252,10 @@ moving after a verified OFF (was 10.15).
 - [ ] Camera firmware watch: notice when a camera's firmware version changes, say so in
   the digest, and re-run the camera report for that model so its fixture stays current.
 - [ ] Add confirmed device findings to the local API reference as they land.
-- [ ] Prove backup and restore of a host: back up `cameras.yaml` and the twin state, then
-  restore onto a clean machine and confirm the monitor starts with the same fingerprint.
+- [x] Prove backup and restore of a host (see [operations](operations.md#back-up-and-restore-a-host)): back up `cameras.yaml` and the twin state, then
+  restore onto a clean machine and confirm the same fingerprint, a passing `selfcheck` and the
+  twin state (done offline on 2026-12-07; the daemon was not started against live cameras).
+  The host backup was missing the scorer token file; fixed.
 - [ ] Run [getting started](getting-started.md) once on a clean machine, as a new user
   would, and fix every step that needs unwritten knowledge.
 

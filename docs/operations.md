@@ -1150,6 +1150,37 @@ silently forever. `pi_notify.sh` must be at `/usr/local/bin/pi_notify.sh`; it re
 Telegram secrets from `/etc/tapo-monitor/secrets.env`, and a host that keeps them
 elsewhere sets `TAPO_ENV_FILE` in `/etc/tapo-monitor/notify.env`.
 
+## Back up and restore a host
+
+A host is rebuilt from three things: the released package, the host-owned files, and the
+runtime state. The package comes from a release (`tools/deploy_release.sh`), so a backup
+only has to hold the rest:
+
+- `cameras.yaml` and the env file it reads (these carry credentials: keep the backup
+  directory mode `0700` and off shared storage);
+- every file the env file points at, such as `TAPO_VPS_SCORER_TOKEN_FILE`. A restore
+  without it starts, but the scorer rejects every request;
+- the state directory (`~/.local/state/tapo-monitor/`: `twin.json`, `runtime.json`,
+  `health.json`, `outbox/`, databases) and any systemd drop-ins.
+
+Not backed up on purpose: the Tailscale node key (restoring it on a second machine
+would clone the node), and the sent and review logs, which age out anyway.
+
+To prove a backup, restore it onto a machine that has never run the monitor, without
+starting the daemon (a second session on a camera can lock the account out):
+
+```bash
+python -m venv venv && venv/bin/pip install ./release-checkout      # same release as the host
+venv/bin/python -m tapo_monitor version                             # same package fingerprint
+set -a; . restored/tapo-camera.env; set +a                          # point *_FILE variables at restored copies
+venv/bin/python -m tapo_monitor selfcheck restored/cameras.yaml     # modules, config, credentials
+venv/bin/python -m tapo_monitor twin-status restored/state/twin.json
+```
+
+The package fingerprint must equal the one the host reported, `selfcheck` must say `ok`
+with the same camera count, and `twin-status` must show the cameras with their last
+health. Only then start the unit on the new machine, with the old one stopped.
+
 ## The whole fleet in one table
 
 Every check above reports on one host at a time. The daily pass over all of them was a
