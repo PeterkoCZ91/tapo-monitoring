@@ -580,3 +580,41 @@ def test_send_video_does_not_resend_when_the_answer_timed_out(monkeypatch, tmp_p
     calls = _counting(monkeypatch, TimeoutError("read timed out"))
     assert notify.send_video("tok", "chat", str(_video(tmp_path)), "c") is True
     assert len(calls) == 1
+
+
+def _http_429(body=b'{"ok":false,"parameters":{"retry_after":%d}}', wait=4, headers=None):
+    import io
+    import urllib.error
+    from email.message import Message
+    hdrs = Message()
+    for k, v in (headers or {}).items():
+        hdrs[k] = v
+    payload = body % wait if b"%d" in body else body
+    return urllib.error.HTTPError("https://x", 429, "Too Many", hdrs, io.BytesIO(payload))
+
+
+def test_retry_waits_for_the_telegram_429_retry_after(monkeypatch, tmp_path):
+    sleeps = []
+    monkeypatch.setattr(notify.time, "sleep", sleeps.append)
+    calls = []
+
+    def fake_post(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            return notify._failed_post(_http_429(wait=4), "sendPhoto")
+        return True
+
+    monkeypatch.setattr(notify, "_post_photo", fake_post)
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"x")
+    assert notify.send_photo("t", "c", str(img), "cap") is True
+    assert sleeps == [4.0]
+
+
+def test_retry_after_is_capped_and_falls_back_to_default(monkeypatch):
+    notify._note_retry_after(_http_429(wait=900))
+    assert notify._retry_delay() == notify.TELEGRAM_RETRY_AFTER_MAX
+    notify._note_retry_after(_http_429(body=b"not json", headers={"Retry-After": "3"}))
+    assert notify._retry_delay() == 3.0
+    notify._note_retry_after(OSError("boom"))
+    assert notify._retry_delay() == notify.TELEGRAM_RETRY_DELAY

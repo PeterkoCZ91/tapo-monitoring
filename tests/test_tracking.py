@@ -235,7 +235,7 @@ class _GuardCamera:
     def __init__(self):
         self._rotation_stop_control = SimpleNamespace(allowed=lambda: True)
         self.values = {
-            'motion': {'digital_sensitivity': '60'}, 'person': {'enabled': 'on'},
+            'motion': {'digital_sensitivity': '60', 'enabled': 'on'}, 'person': {'enabled': 'on'},
             'vehicle': {'enabled': 'off'}, 'lamp': {'wtl_force_time': '60'},
             'night': 'on', 'smart': tracking.smarttrack_payload(('people',)),
             'auto': {'enabled': 'on'},
@@ -271,7 +271,8 @@ class _GuardCamera:
 
     def setMotionDetection(self, **kwargs):
         self.writes.append('motion')
-        self.values['motion'] = {'digital_sensitivity': str(kwargs['sensitivity'])}
+        self.values['motion'] = {'digital_sensitivity': str(kwargs['sensitivity']),
+                                 'enabled': 'on' if kwargs.get('enabled', True) else 'off'}
 
     def setPersonDetection(self, enabled, **kwargs):
         self.writes.append('person')
@@ -311,6 +312,15 @@ def test_stable_endstop_camera_is_read_without_rewriting_firmware(monkeypatch):
     assert daemon.apply_plan(cam, _guard_plan())
     assert cam.writes == []
     assert cam.values['auto']['enabled'] == 'on'
+
+
+def test_endstop_camera_switches_disabled_motion_detection_back_on(monkeypatch):
+    cam = _GuardCamera()
+    cam.values['motion'] = {'digital_sensitivity': '60', 'enabled': 'off'}
+    monkeypatch.setattr(tracking._time, 'sleep', lambda _: None)
+    assert daemon.apply_plan(cam, _guard_plan())
+    assert cam.writes == ['motion']
+    assert cam.values['motion']['enabled'] == 'on'
 
 
 @pytest.mark.parametrize('setting', ['motion', 'person', 'vehicle', 'lamp', 'night', 'smart', 'auto'])

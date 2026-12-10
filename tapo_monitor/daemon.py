@@ -17,6 +17,7 @@ per-camera watermark held in :class:`MonitorState` and fires the enrich/notify s
 :func:`resolve_secrets`.
 """
 
+import collections
 import functools
 import gc
 import json
@@ -481,16 +482,21 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
     if lenses is not None:
         _repair_lenses(cam, lenses, "motion_sensitivity",
                        lambda lens: _int_or_none(lens.get("digital_sensitivity"))
-                       != int(plan.motion_sensitivity),
+                       != int(plan.motion_sensitivity)
+                       or str(lens.get("enabled", "")).lower() == "off",
                        # The number alone: a write that also carries the ``sensitivity``
                        # label is overridden by the label (measured on a C545D).
                        lambda chn: cam.setMotionDetection(
-                           sensitivity=int(plan.motion_sensitivity), chn_id=chn),
+                           enabled=True, sensitivity=int(plan.motion_sensitivity), chn_id=chn),
                        None, camera)
     elif not tracking.guard_setting_matches(
-            cam, "getMotionDetection", {"digital_sensitivity": int(plan.motion_sensitivity)}):
+            cam, "getMotionDetection",
+            {"digital_sensitivity": int(plan.motion_sensitivity), "enabled": "on"}):
+        # ``enabled=True`` too: a camera whose motion detection was switched off
+        # kept its sensitivity and was never switched back on.
         _repair("motion_sensitivity",
-                lambda: cam.setMotionDetection(sensitivity=int(plan.motion_sensitivity)),
+                lambda: cam.setMotionDetection(
+                    enabled=True, sensitivity=int(plan.motion_sensitivity)),
                 repair_failures)
     # Force IR night vision when configured (night_vision: ir). The camera otherwise stays
     # in colour mode under a streetlight, whose slow shutter smears any moving subject; IR
@@ -1726,6 +1732,7 @@ def score_for(cfg: CameraConfig):
             _time.sleep(SCORER_RETRY_DELAY)
             result = score_remote(image_path)
         if result is not None:
+            _remember_score_result(cfg.name, image_path, result)
             boxes[image_path] = scorer.subject_box(result)
             heights[image_path] = result.get("h")
             face_boxes[image_path] = scorer.frame_faces(result)
@@ -1814,6 +1821,38 @@ def _run_crop_ffmpeg(image, out_path, rect):
     x, y, cw, ch = rect
     _run_ffmpeg(["ffmpeg", "-y", "-i", image, "-vf", f"crop={cw}:{ch}:{x}:{y}",
                  "-q:v", "2", out_path])
+
+
+_SCORE_RESULTS: "collections.OrderedDict" = collections.OrderedDict()
+_SCORE_RESULTS_MAX = 64
+_SCORE_RESULTS_LOCK = threading.Lock()
+
+
+def _score_key(camera, path):
+    try:
+        return (camera, str(path), os.stat(path).st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _remember_score_result(camera, path, result):
+    """Keep the scorer answer for a frame so a later subject crop need not ask again."""
+    key = _score_key(camera, path)
+    if key is None:
+        return
+    with _SCORE_RESULTS_LOCK:
+        _SCORE_RESULTS[key] = result
+        while len(_SCORE_RESULTS) > _SCORE_RESULTS_MAX:
+            _SCORE_RESULTS.popitem(last=False)
+
+
+def _recall_score_result(camera, path):
+    """The answer remembered for this exact file (same name and mtime), else None."""
+    key = _score_key(camera, path)
+    if key is None:
+        return None
+    with _SCORE_RESULTS_LOCK:
+        return _SCORE_RESULTS.get(key)
 
 
 def crop_for_subject(cfg, image, out_dir, secrets=None, score_result=None, run_ffmpeg=None,
@@ -2212,6 +2251,7 @@ def _deliver_alert_photo(cfg, secrets, image, caption, downscale=None, score=Non
         cropped = image
     else:
         cropped = crop_for_subject(cfg, image, out_dir, secrets,
+                                   score_result=_recall_score_result(cfg.name, image),
                                    source=getattr(image, "native", None),
                                    source_width=getattr(image, "native_width", None),
                                    source_height=getattr(image, "native_height", None),

@@ -13,7 +13,8 @@ def _plan(**overrides):
     return types.SimpleNamespace(**values)
 
 
-def _snapshot(person="on", vehicle="off", motion="60", auto="on", privacy="off"):
+def _snapshot(person="on", vehicle="off", motion="60", auto="on", privacy="off",
+              motion_enabled=None):
     def available(value):
         return {"state": "available", "value": value}
 
@@ -22,7 +23,8 @@ def _snapshot(person="on", vehicle="off", motion="60", auto="on", privacy="off")
         "detection": {
             "person": available({"enabled": person}),
             "vehicle": available({"enabled": vehicle}),
-            "motion": available({"digital_sensitivity": motion}),
+            "motion": available({"digital_sensitivity": motion,
+                                 **({} if motion_enabled is None else {"enabled": motion_enabled})}),
         },
         "track": {"auto_target": available({"enabled": auto})},
     }}
@@ -44,6 +46,22 @@ def test_evaluate_snapshot_reports_critical_and_warning_drift():
     assert results["detection.vehicle.enabled"]["severity"] == "warning"
     assert results["tracking.auto.enabled"]["severity"] == "critical"
     assert len(twin.alertable_keys(evaluation)) == 3
+
+
+def test_disabled_motion_detection_is_critical_drift():
+    evaluation = twin.evaluate_snapshot(
+        "camera-a", _plan(), _snapshot(motion_enabled="off"))
+
+    results = {item["path"]: item for item in twin.alertable_results(evaluation)}
+    assert results["detection.motion.enabled"]["severity"] == "critical"
+    assert len(twin.alertable_keys(evaluation)) == 1
+
+
+def test_enabled_motion_detection_is_not_drift():
+    evaluation = twin.evaluate_snapshot(
+        "camera-a", _plan(), _snapshot(motion_enabled="on"))
+
+    assert evaluation["drift"]["clean"] is True
 
 
 def test_privacy_mode_is_critical_drift():

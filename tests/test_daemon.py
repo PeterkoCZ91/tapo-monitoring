@@ -272,7 +272,7 @@ def test_run_once_applies_via_connect(monkeypatch):
             self.sensitivity = None
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             self.sensitivity = sensitivity
         def setAutoTrackTarget(self, enabled):
             self.state = enabled
@@ -300,7 +300,7 @@ def test_run_once_skips_the_recall_for_a_camera_the_twin_saw_in_privacy_mode(mon
     class FakeCam:
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             pass
@@ -338,7 +338,7 @@ def test_apply_plan_self_heals_person_detection(monkeypatch):
             self.person = None
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             self.person = enabled
@@ -367,7 +367,7 @@ def test_apply_plan_sets_person_sensitivity_when_configured(monkeypatch):
             self.person_sensitivity = "unset"
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             self.person = enabled
@@ -398,7 +398,7 @@ def test_apply_plan_person_sensitivity_default_unchanged(monkeypatch):
             self.person_sensitivity = "unset"
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             self.person = enabled
@@ -425,7 +425,7 @@ def _nightvision_fakecam():
             self.daynight = "unset"
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             pass
@@ -1038,7 +1038,7 @@ def test_apply_plan_disables_vehicle_detection(monkeypatch):
             self.vehicle = None
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             pass
@@ -1126,7 +1126,7 @@ def test_apply_plan_enforces_ldc_tamper_and_whitelamp(monkeypatch):
             self.whitelamp = None
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             pass
@@ -1189,7 +1189,7 @@ def test_apply_plan_keeps_guard_repairs_when_reliability_is_off(monkeypatch):
             self.vehicle = None
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             self.person = enabled
@@ -1640,6 +1640,23 @@ def test_fleet_health_snapshot_omits_a_fingerprint_it_could_not_compute(monkeypa
     assert snap["package"] is None
 
 
+def test_self_heal_switches_disabled_motion_detection_back_on():
+    class FakeCam:
+        def __init__(self):
+            self.calls = []
+
+        def getMotionDetection(self):
+            return {"digital_sensitivity": "60", "enabled": "off"}
+
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
+            self.calls.append((sensitivity, enabled))
+
+    cam = FakeCam()
+    plan = daemon.CameraPlan(False, False, 60, (), None)
+    daemon.apply_plan(cam, plan)
+    assert cam.calls == [(60, True)]
+
+
 def test_apply_plan_reports_a_refused_self_heal(monkeypatch, caplog):
     # The three bounded repairs were re-asserted every control pass inside bare excepts,
     # so a camera that refuses them looked exactly like one that accepted them -- the same
@@ -1693,7 +1710,7 @@ def test_apply_plan_smarttrack_is_last_config_before_autotrack(monkeypatch):
         def executeFunction(self, name, *a, **k):
             if name == "setSmartTrackConfig":
                 self.order.append("smarttrack")
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             self.order.append("motion")
         def setPersonDetection(self, enabled, sensitivity=False):
             self.order.append("person")
@@ -1728,7 +1745,7 @@ def test_apply_plan_survives_camera_without_person_detection(monkeypatch):
     class FakeCam:
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setAutoTrackTarget(self, enabled):
             pass
@@ -7848,7 +7865,7 @@ def test_run_once_holds_the_recall_for_a_camera_that_is_still_tracking(monkeypat
     class FakeCam:
         def executeFunction(self, *a, **k):
             pass
-        def setMotionDetection(self, sensitivity=False):
+        def setMotionDetection(self, sensitivity=False, enabled=None, **kw):
             pass
         def setPersonDetection(self, enabled, sensitivity=False):
             pass
@@ -9481,3 +9498,15 @@ def test_default_snapshot_passes_keyframes_only_from_the_camera_config(monkeypat
         daemon._default_snapshot(_cam(host="192.0.2.50", rtsp_keyframes_only=flag))(
             object(), {"start_time": 1})
     assert seen == [True, False]
+
+
+def test_score_result_is_remembered_per_exact_file(tmp_path):
+    img = tmp_path / "f.jpg"
+    img.write_bytes(b"a")
+    daemon._remember_score_result("cam", str(img), {"h": 1})
+    assert daemon._recall_score_result("cam", str(img)) == {"h": 1}
+    assert daemon._recall_score_result("other", str(img)) is None
+    import os
+    os.utime(img, ns=(1, 1))              # same path, different file state: no stale hit
+    assert daemon._recall_score_result("cam", str(img)) is None
+    assert daemon._recall_score_result("cam", str(tmp_path / "gone.jpg")) is None

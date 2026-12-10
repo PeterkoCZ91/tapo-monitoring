@@ -45,6 +45,7 @@ def evaluate_snapshot(camera_name, plan, snapshot):
         "privacy.enabled": False,
         "detection.person.enabled": True,
         "detection.vehicle.enabled": False,
+        "detection.motion.enabled": True,
         "detection.motion.sensitivity": int(plan.motion_sensitivity),
         "tracking.auto.enabled": bool(plan.autotrack_on),
         "clock.synchronized": True,
@@ -55,6 +56,7 @@ def evaluate_snapshot(camera_name, plan, snapshot):
         "detection.vehicle.enabled": _enabled(
             _probe_value(snapshot, "detection", "vehicle")
         ),
+        "detection.motion.enabled": _enabled(_probe_value(snapshot, "detection", "motion")),
         "detection.motion.sensitivity": _sensitivity(
             _probe_value(snapshot, "detection", "motion")
         ),
@@ -67,6 +69,7 @@ def evaluate_snapshot(camera_name, plan, snapshot):
         "privacy.enabled": "critical",
         "detection.person.enabled": "critical",
         "detection.vehicle.enabled": "warning",
+        "detection.motion.enabled": "critical",
         "detection.motion.sensitivity": "warning",
         "tracking.auto.enabled": "critical",
         "clock.synchronized": "warning",

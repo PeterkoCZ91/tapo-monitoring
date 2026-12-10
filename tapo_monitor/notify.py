@@ -24,12 +24,45 @@ log = logging.getLogger(__name__)
 
 # A transient Telegram/network failure would otherwise lose a real alert; retry once.
 TELEGRAM_RETRY_DELAY = 1.0
+# Telegram's 429 names how long to wait (``parameters.retry_after``). Honour it, but never
+# stall a camera thread for longer than this; a longer ban just fails the send as before.
+TELEGRAM_RETRY_AFTER_MAX = 10.0
 
 # A post whose upload finished but whose answer never came (read timeout, connection
 # dropped). Telegram has usually accepted it by then: on a slow uplink the photo arrived
 # and the retry posted it a second time. Truthy, so callers count it
 # as delivered and neither retry nor queue it in the outbox.
 UNCONFIRMED = "unconfirmed"
+
+
+_rate = threading.local()
+
+
+def _note_retry_after(exc):
+    """Remember the wait Telegram asked for in a 429, for ``_retry_delay``."""
+    _rate.seconds = None
+    if not (isinstance(exc, urllib.error.HTTPError) and exc.code == 429):
+        return
+    wait = None
+    try:
+        wait = json.loads(exc.read().decode(errors="replace")).get("parameters", {}).get("retry_after")
+    except Exception:
+        pass
+    if wait is None:
+        wait = exc.headers.get("Retry-After") if exc.headers else None
+    try:
+        _rate.seconds = float(wait)
+    except (TypeError, ValueError):
+        pass
+
+
+def _retry_delay():
+    """Seconds to wait before the one retry: Telegram's ask (capped), else the default."""
+    wait = getattr(_rate, "seconds", None)
+    _rate.seconds = None
+    if wait is None or wait < 0:
+        return TELEGRAM_RETRY_DELAY
+    return min(max(wait, TELEGRAM_RETRY_DELAY), TELEGRAM_RETRY_AFTER_MAX)
 
 
 def _failed_post(exc, what):
@@ -39,6 +72,7 @@ def _failed_post(exc, what):
     (``HTTPError`` is Telegram's own refusal). Anything else came while waiting for or
     reading the answer, after the whole request was sent.
     """
+    _note_retry_after(exc)
     if isinstance(exc, urllib.error.URLError) or not isinstance(
             exc, (OSError, http.client.HTTPException)):
         return False
@@ -362,7 +396,7 @@ def send_photo(token, chat_id, image_path, caption, archive_path=None,
     ok = _post_photo(token, chat_id, image, caption, record_id)
     if not ok:
         # A transient Telegram/network failure would otherwise lose a real alert.
-        time.sleep(TELEGRAM_RETRY_DELAY)
+        time.sleep(_retry_delay())
         ok = _post_photo(token, chat_id, image, caption, record_id)
     ok = bool(ok)               # UNCONFIRMED counts as delivered
     if archive:
@@ -393,7 +427,7 @@ def send_album(token, chat_id, image_paths, caption, camera=None, scores=None,
         return False
     ok = _post_album(token, chat_id, images, caption)
     if not ok:
-        time.sleep(TELEGRAM_RETRY_DELAY)
+        time.sleep(_retry_delay())
         ok = _post_album(token, chat_id, images, caption)
     ok = bool(ok)               # UNCONFIRMED counts as delivered
     if ok:
@@ -455,7 +489,7 @@ def send_video(token, chat_id, video_path, caption, reply_to=None, timeout=120,
     args = (token, chat_id, video, caption, reply_to, timeout, width, height, duration)
     ok = _post_video(*args)
     if not ok:
-        time.sleep(TELEGRAM_RETRY_DELAY)
+        time.sleep(_retry_delay())
         ok = _post_video(*args)
     ok = bool(ok)               # UNCONFIRMED counts as delivered
     return ok
