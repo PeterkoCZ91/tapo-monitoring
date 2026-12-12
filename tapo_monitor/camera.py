@@ -472,8 +472,9 @@ def cancel_triggered_lamp(camera, event_start, reason="drop", *, grace=0.0, now=
                 if turn_off_whitelamp(client):
                     _cut_lamp_span(camera, _time.time())
                     log.info("light_trigger: turned off white lamp for %s (%s)", camera, reason)
-            except Exception:  # noqa: BLE001 - a lamp nicety must never break anything
-                log.warning("light_trigger: lamp cancel failed for %s", camera)
+            except Exception as exc:  # noqa: BLE001 - a lamp nicety must never break anything
+                log.warning("light_trigger: lamp cancel failed for %s: %s", camera,
+                            logsafe.describe(exc))
 
         if grace:
             threading.Thread(target=run, name="lamp-cancel", daemon=True).start()

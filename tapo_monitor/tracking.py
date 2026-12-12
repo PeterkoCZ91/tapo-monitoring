@@ -76,7 +76,8 @@ def guard_setting_matches(cam, getter, expected):
         return actual is not None and str(actual) == str(wanted)
     try:
         return matches(getattr(cam, getter)(), expected)
-    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; treat as mismatch
+    except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; treat as mismatch
+        log.debug("auto-track read %s failed: %s", getter, logsafe.describe(exc))
         return False
 
 
@@ -95,7 +96,8 @@ def _back_time_already_set(cam, back_time):
     try:
         info = cam.getAutoTrackTarget()
         return str(info.get("back_time")) == str(int(back_time))
-    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; assume not set
+    except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; assume not set
+        log.debug("auto-track back_time read failed: %s", logsafe.describe(exc))
         return False
 
 
@@ -125,8 +127,8 @@ def set_autotrack(cam, enabled, back_time=None):
         try:
             cam.executeFunction("setAutoTrackTarget", {"auto_track_target": dict(want)})
             return True
-        except Exception:  # noqa: BLE001 - firmware may reject this namespace; fall through to the next form
-            pass
+        except Exception as exc:  # noqa: BLE001 - firmware may reject this namespace; fall through to the next form
+            log.debug("setAutoTrackTarget namespace refused: %s", logsafe.describe(exc))
         key = getattr(cam, "host", None) or id(cam)
         if key not in _BACK_TIME_WARNED:
             _BACK_TIME_WARNED.add(key)
@@ -139,13 +141,14 @@ def set_autotrack(cam, enabled, back_time=None):
         try:
             cam.setAutoTrackTarget(enabled)
             return True
-        except Exception:  # noqa: BLE001 - firmware may reject this call; fall through to the next form
-            pass
+        except Exception as exc:  # noqa: BLE001 - firmware may reject this call; fall through to the next form
+            log.debug("setAutoTrackTarget(%s) refused: %s", enabled, logsafe.describe(exc))
     value = "on" if enabled else "off"
     try:
         cam.executeFunction("setAutoTrackTarget", {"auto_track_target": {"enabled": value}})
         return True
-    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report failure
+    except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report failure
+        log.debug("auto-track switch via executeFunction failed: %s", logsafe.describe(exc))
         return False
 
 
@@ -165,7 +168,8 @@ def verify_autotrack(cam, expected, back_time=None):
             log.warning("camera did not take back_time=%s (reads %s): auto-track will "
                         "still pull the lens home early", back_time, info.get("back_time"))
         return actual == expected
-    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report unverified
+    except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report unverified
+        log.debug("auto-track verify read failed: %s", logsafe.describe(exc))
         return False
 
 
