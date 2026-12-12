@@ -560,7 +560,7 @@ def _learn_face(argv):
 
     try:
         app = load_config(args.config)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any config load failure is reported to the user as an exit code
         print(f"Error loading {args.config}: {exc}", file=sys.stderr)
         return 2
 
@@ -611,7 +611,7 @@ def _learn_face(argv):
                     if fids:
                         seen_fid = fids[0]
                         break
-            except Exception:
+            except Exception:  # noqa: BLE001 - best-effort diagnostic probe; keep listening
                 pass
             if seen_fid is not None:
                 break
@@ -623,10 +623,9 @@ def _learn_face(argv):
         print(f"SUCCESS: Captured face ID {seen_fid} for '{args.name}'")
         print(f"FACE_ID_NAMES={seen_fid}:{args.name}")
         return 0
-    else:
-        print(f"No face detected within {args.timeout}s timeout.", file=sys.stderr)
-        print("Ensure face detection is enabled in Tapo app and lighting is adequate.", file=sys.stderr)
-        return 1
+    print(f"No face detected within {args.timeout}s timeout.", file=sys.stderr)
+    print("Ensure face detection is enabled in Tapo app and lighting is adequate.", file=sys.stderr)
+    return 1
 
 
 def main(argv=None):

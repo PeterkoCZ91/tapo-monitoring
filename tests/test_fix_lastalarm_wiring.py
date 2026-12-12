@@ -41,7 +41,7 @@ def _pass(app, cam, state, snaps=None):
     def snapshot_for(c):
         def snap(camera, event):
             snaps.append(event)
-            return None
+            return
         return snap
 
     daemon.run_monitor_pass(app, {"a": cam}, state, now=time.time(), secrets=SECRETS,

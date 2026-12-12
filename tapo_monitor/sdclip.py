@@ -293,7 +293,7 @@ def _download_segment(client, start, end, time_correction, out_dir,
 
         # Run on a dedicated thread+loop so the daemon poller's loop can't break it.
         _run_in_fresh_loop(lambda: run(), cleanup=lambda: _safe_unlink(out_path))
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party downloader raises arbitrary errors; traceback is printed
         # DIAGNOSTIC (2026-06-22): the real download error was being swallowed into a
         # silent None, so the journal only ever showed "SD found no subject". Print the
         # full traceback to stderr — in the download subprocess this is captured by the
@@ -348,7 +348,7 @@ def _extract_frames(mp4_path, out_dir, base, span, every, rotate=0,
                  "-vf", vf, "-q:v", "2", "-update", "1", out_path],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - ffmpeg failure on one frame must not abort the rest
             _safe_unlink(out_path)      # ffmpeg may have written part of it before dying
             continue
         if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
@@ -407,7 +407,7 @@ def _segment_bounds(client, event_start, lookback=SD_SEG_LOOKBACK, lookahead=SD_
         try:
             results = lookup(int(event_start - lookback), int(event_start + lookahead))
             break
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - third-party lookup raises arbitrary errors; retried then reported
             print(f"SD segment lookup failed (attempt {attempt}): {exc}", file=sys.stderr)
             if attempt == 2 or retry_pause is None:
                 return None
@@ -455,7 +455,7 @@ def fetch_sd_frames(client, start_time, out_dir="/tmp", span=SD_SPAN, every=SD_F
     """
     try:
         time_correction = client.getTimeCorrection() or 0
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
         time_correction = 0
     offset = max(int(offset or 0), 0)
     # Align to the camera's real recorded segment when we can find it; otherwise fall back
@@ -592,7 +592,7 @@ def fetch_sd_frames_subprocess(cfg, start_time, out_dir="/tmp", span=SD_SPAN,
     log.info("SD transfer start %s: at=%.3f timeout=%ss", camera_name, _time.time(), timeout)
     try:
         proc = run(argv, capture_output=True, text=True, timeout=timeout)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - subprocess runner may raise anything; logged, SD read skipped
         _remove_abandoned_downloads(out_dir, started_wall)
         log.info("SD transfer finish %s: at=%.3f elapsed=%.1fs outcome=%s",
                  camera_name, _time.time(), _time.monotonic() - started, type(exc).__name__)
@@ -621,6 +621,25 @@ def fetch_sd_frames_subprocess(cfg, start_time, out_dir="/tmp", span=SD_SPAN,
     return frames
 
 
+def _split_options(argv):
+    """Split subprocess argv into ``(positional, {key: value})`` for ``key=value`` words."""
+    options = dict(a.split("=", 1) for a in argv if "=" in a)
+    return [a for a in argv if "=" not in a], options
+
+
+def _connect_from_env(host, user_env, pass_env, cloud_env):  # pragma: no cover - network I/O
+    """Connect from credentials named by env vars: ``(client, error, {"connect_s": ...})``."""
+    from . import camera
+
+    user = os.environ.get(user_env, "") if user_env else ""
+    password = os.environ.get(pass_env, "") if pass_env else ""
+    cloud = (os.environ.get(cloud_env, "") if cloud_env else "") or password
+    factory = camera.tapo_factory(host, user, password, cloud)
+    started = _time.monotonic()
+    client, err = camera.connect(factory)
+    return client, err, {"connect_s": round(_time.monotonic() - started, 1)}
+
+
 def download_main(argv):  # pragma: no cover - subprocess entry, real camera I/O
     """Entry for the download subprocess: build a fresh client, fetch frames, print paths.
 
@@ -629,22 +648,14 @@ def download_main(argv):  # pragma: no cover - subprocess entry, real camera I/O
     """
     import json
 
-    from . import camera
 
-    options = dict(a.split("=", 1) for a in argv if "=" in a)
-    argv = [a for a in argv if "=" not in a]
+    argv, options = _split_options(argv)
     host, user_env, pass_env, cloud_env, start, out_dir, span, every = argv[:8]
     rotate = int(argv[8]) if len(argv) > 8 else 0
     dense = (int(argv[9]), int(argv[10])) if len(argv) > 10 else None
     offset = int(options.get("offset", 0))
     guard = int(options["guard"]) if "guard" in options else None
-    user = os.environ.get(user_env, "") if user_env else ""
-    password = os.environ.get(pass_env, "") if pass_env else ""
-    cloud = (os.environ.get(cloud_env, "") if cloud_env else "") or password
-    factory = camera.tapo_factory(host, user, password, cloud)
-    started = _time.monotonic()
-    client, _err = camera.connect(factory)
-    stats = {"connect_s": round(_time.monotonic() - started, 1)}
+    client, _err, stats = _connect_from_env(host, user_env, pass_env, cloud_env)
     if client is None:
         print(f"SD connect failed: {_err}", file=sys.stderr)
         print(_STATS_MARKER + json.dumps(stats))
@@ -697,7 +708,7 @@ def fetch_sd_clip(client, start_time, out_dir, pre_roll=2, seconds=30,
     """
     try:
         time_correction = client.getTimeCorrection() or 0
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
         time_correction = 0
     seg = (segment_bounds(client, start_time, retry_pause=SD_LOOKUP_RETRY_PAUSE)
            if lookup_retry else segment_bounds(client, start_time))
@@ -757,7 +768,7 @@ def fetch_sd_clip_subprocess(cfg, start_time, out_dir, pre_roll=2, seconds=30,
     log.info("SD clip start %s: at=%.3f timeout=%ss", camera_name, _time.time(), timeout)
     try:
         proc = run(argv, capture_output=True, text=True, timeout=timeout)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - subprocess runner may raise anything; logged, clip skipped
         _remove_abandoned_downloads(out_dir, started_wall)
         log.warning("SD clip subprocess failed to run: %s", logsafe.describe(exc))
         return None, None
@@ -794,19 +805,11 @@ def clip_main(argv):
     """
     import json
 
-    from . import camera
 
-    options = dict(a.split("=", 1) for a in argv if "=" in a)
-    argv = [a for a in argv if "=" not in a]
+    argv, options = _split_options(argv)
     host, user_env, pass_env, cloud_env, start, out_dir, pre_roll, seconds = argv[:8]
     guard = int(options["guard"]) if "guard" in options else None
-    user = os.environ.get(user_env, "") if user_env else ""
-    password = os.environ.get(pass_env, "") if pass_env else ""
-    cloud = (os.environ.get(cloud_env, "") if cloud_env else "") or password
-    factory = camera.tapo_factory(host, user, password, cloud)
-    started = _time.monotonic()
-    client, _err = camera.connect(factory)
-    stats = {"connect_s": round(_time.monotonic() - started, 1)}
+    client, _err, stats = _connect_from_env(host, user_env, pass_env, cloud_env)
     if client is None:
         print(f"SD connect failed: {_err}", file=sys.stderr)
         print(_STATS_MARKER + json.dumps(stats))

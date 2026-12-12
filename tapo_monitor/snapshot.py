@@ -207,7 +207,7 @@ def image_width(path):  # pragma: no cover - subprocess I/O
              "-show_entries", "stream=width", "-of", "csv=p=0", path],
             capture_output=True, text=True, timeout=10, check=True).stdout.strip()
         return int(out.split(",")[0]) or None
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffprobe failure means unknown width
         return None
 
 
@@ -220,7 +220,7 @@ def image_size(path):  # pragma: no cover - subprocess I/O
             capture_output=True, text=True, timeout=10, check=True).stdout.strip()
         width, height = out.split("x")[:2]
         return int(width) or None, int(height) or None
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffprobe failure means unknown size
         return None, None
 
 
@@ -256,7 +256,7 @@ def capture_rtsp(rtsp_url, out_dir="/tmp", timeout=15, _run=subprocess.run, rota
             check=True,
         )
         ok = os.path.exists(out_path) and os.path.getsize(out_path) > 0
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffmpeg failure means no snapshot
         ok = False
     if ok:
         return out_path
@@ -564,7 +564,7 @@ def latest_recording_frame(
             check=True,
         )
         ok = os.path.exists(out_path) and os.path.getsize(out_path) > 0
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffmpeg failure means no snapshot
         ok = False
     if ok:
         return out_path

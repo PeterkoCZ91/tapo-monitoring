@@ -571,7 +571,7 @@ def test_fetch_frames_offset_on_a_guessed_window():
     calls = {}
     def download(client, start, end, tc, out_dir):
         calls["window"] = (start, end)
-        return None
+        return
     stats = {}
     sdclip.fetch_sd_frames(_Cam(), 1000, span=18, offset=18, download=download,
                            segment_bounds=lambda c, s: None, stats=stats)
@@ -700,7 +700,7 @@ def test_fetch_frames_hands_a_guard_to_the_download_only_when_set():
     seen = []
     def download(client, start, end, tc, out_dir, **kw):
         seen.append(kw)
-        return None
+        return
     for guard in (None, 30):
         sdclip.fetch_sd_frames(_Cam(), 1000, span=18, download=download,
                                segment_bounds=lambda c, s: (1000, 1100), guard=guard)
@@ -740,7 +740,7 @@ def test_fetch_frames_asks_for_the_lookup_retry_only_when_on():
     seen = []
     def segment_bounds(client, start, **kw):
         seen.append(kw)
-        return None
+        return
     for on in (False, True):
         sdclip.fetch_sd_frames(_Cam(), 1000, download=lambda *a, **k: None,
                                segment_bounds=segment_bounds, lookup_retry=on)
@@ -867,7 +867,7 @@ def test_fetch_sd_clip_asks_for_the_lookup_retry_only_when_on():
 
     def bounds(client, start, **kw):
         seen.append(kw)
-        return None
+        return
 
     for retry in (True, False):
         sdclip.fetch_sd_clip(_Cam(), 1000, "/tmp", download=lambda *a, **k: None,

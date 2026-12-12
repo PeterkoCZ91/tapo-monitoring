@@ -45,7 +45,7 @@ def _outputs(w, h, hits):
 def test_decode_places_a_face_in_original_pixels():
     # stride 16, cell (row 2, col 3), centre offset (0.5, 0.5), size exp(1)*16 ~ 43.5 px
     out = _outputs(320, 192, [(16, 2, 3, 0.9, (0.5, 0.5, 1.0, 1.0))])
-    (face,) = faces.decode(out, 320, 192, 300, 180, min_score=0.5, min_size=0)
+    (face,) = faces.decode(out, 320, 300, 180, min_score=0.5, min_size=0)
     cx, cy, side = 3.5 * 16, 2.5 * 16, np.exp(1.0) * 16
     assert face[:4] == pytest.approx([cx - side / 2, cy - side / 2, cx + side / 2,
                                       cy + side / 2], abs=0.1)
@@ -60,9 +60,9 @@ def test_decode_drops_low_scores_small_faces_and_duplicates():
         (8, 20, 30, 0.95, (0.5, 0.5, 0.0, 0.0)),     # 8 px face -> min_size
         (32, 1, 1, 0.5, (0.5, 0.5, 0.5, 0.5)),       # below min_score
     ])
-    found = faces.decode(out, 320, 192, 320, 192, min_score=0.75, min_size=20)
+    found = faces.decode(out, 320, 320, 192, min_score=0.75, min_size=20)
     assert len(found) == 1 and found[0][4] == pytest.approx(0.9, abs=1e-3)
-    assert faces.decode(_outputs(320, 192, []), 320, 192, 320, 192) == []
+    assert faces.decode(_outputs(320, 192, []), 320, 320, 192) == []
 
 
 def test_faces_in_box_keeps_faces_centred_on_the_person():
@@ -82,7 +82,7 @@ def test_face_detector_honours_the_inference_thread_budget(monkeypatch, tmp_path
     def session(_data, options, **_kwargs):
         calls.append(options)
         return types.SimpleNamespace(get_inputs=lambda: [types.SimpleNamespace(name="in")],
-                                     get_outputs=lambda: [])
+                                     get_outputs=list)
 
     monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(
         InferenceSession=session, SessionOptions=types.SimpleNamespace))

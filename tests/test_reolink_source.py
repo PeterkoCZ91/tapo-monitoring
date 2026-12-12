@@ -221,7 +221,7 @@ def test_monitor_pass_takes_pushed_events_and_never_queues_sd():
     def snapshot_for(c):
         def snap(camera, event):
             snaps.append(event)
-            return None
+            return
         return snap
 
     cam = _QueuedCam([{"start_time": ts, "end_time": None, "event_type": "person",

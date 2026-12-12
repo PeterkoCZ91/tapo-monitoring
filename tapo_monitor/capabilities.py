@@ -351,11 +351,7 @@ def _sensitive_key(key):
     normalized = re.sub(r"[^a-z0-9]+", "_", str(key).lower()).strip("_")
     return (
         normalized in _SENSITIVE_KEYS
-        or normalized.endswith("_id")
-        or normalized.endswith("_mac")
-        or normalized.endswith("_token")
-        or normalized.endswith("_password")
-        or normalized.endswith("_secret")
+        or normalized.endswith(("_id", "_mac", "_token", "_password", "_secret"))
     )
 
 

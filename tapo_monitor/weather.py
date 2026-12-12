@@ -225,7 +225,7 @@ def is_raining_now(now, threshold=PRECIP_THRESHOLD, poll_interval=POLL_INTERVAL,
         return fallback
     try:
         raining = parse_precip(_fetch_weather(lat, lon, tz), threshold)
-    except Exception:
+    except Exception:  # noqa: BLE001 - network/parse failure backs off and uses the fallback
         _fail_until[cache_path] = now + FAIL_BACKOFF
         return fallback
     _fail_until.pop(cache_path, None)

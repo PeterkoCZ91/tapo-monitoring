@@ -284,8 +284,8 @@ class ScorerPool:
         self.fails = 0
         self.next_primary_check = 0.0
         self.lock = threading.Lock()
-        self.alive = {url: True for url in self.urls}
-        self.probe_fails = {url: 0 for url in self.urls}
+        self.alive = dict.fromkeys(self.urls, True)
+        self.probe_fails = dict.fromkeys(self.urls, 0)
         self.probe_thread = None
 
     @property

@@ -319,7 +319,7 @@ def test_frame_from_clip_returns_the_extracted_frame(tmp_path):
     def fake_run(argv, **kwargs):
         with open(argv[-1], "wb") as f:
             f.write(b"jpegbytes")
-        return None
+        return
 
     path = snapshot.frame_from_clip(str(clip), out_dir=str(tmp_path), _run=fake_run)
     assert path is not None

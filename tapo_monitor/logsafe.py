@@ -26,7 +26,8 @@ _USERINFO = re.compile(r"[^\s/@:'\"]+:[^\s/@'\"]+@")
 _IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 
 
-def _chain(exc):
+def exc_chain(exc):
+    """Yield ``exc`` and its ``__cause__``/``__context__`` ancestors (cycle-safe)."""
     seen = set()
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
@@ -36,7 +37,7 @@ def _chain(exc):
 
 def is_timeout(exc):
     """True for any timeout: builtin, ``requests`` (not a ``TimeoutError``) or subprocess."""
-    for item in _chain(exc):
+    for item in exc_chain(exc):
         if isinstance(item, (TimeoutError, subprocess.TimeoutExpired)):
             return True
         if any(cls.__name__ in _TIMEOUT_NAMES for cls in type(item).__mro__):
@@ -46,8 +47,8 @@ def is_timeout(exc):
 
 def failure_category(exc):
     """A fixed, text-free diagnosis of ``exc``: never a slice of its message."""
-    names = {cls.__name__ for item in _chain(exc) for cls in type(item).__mro__}
-    text = " ".join(str(item) for item in _chain(exc)).lower()
+    names = {cls.__name__ for item in exc_chain(exc) for cls in type(item).__mro__}
+    text = " ".join(str(item) for item in exc_chain(exc)).lower()
     if "ConnectTimeout" in names or "connecttimeout" in text or "connect timeout" in text:
         return "connect_timeout"
     if "ReadTimeout" in names or "readtimeout" in text or "read timed out" in text:

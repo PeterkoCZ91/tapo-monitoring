@@ -107,7 +107,7 @@ def is_night(now=None, location=None):
         return _is_night_hhmm(now)
     try:
         return _is_night_astral(now, location)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - astral failure falls back to the HH:MM schedule
         global _warned_fallback
         reason = str(e)
         if reason != _warned_fallback:

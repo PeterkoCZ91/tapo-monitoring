@@ -2,20 +2,19 @@
 
 import time
 
+from .logsafe import exc_chain
+
 
 def _transport_phase(exc):
     # ONVIF wraps requests errors, retaining the original exception as its context.
     from requests.exceptions import ConnectionError as RequestsConnectionError
     from requests.exceptions import ConnectTimeout, Timeout
 
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        if isinstance(exc, (ConnectTimeout, RequestsConnectionError, ConnectionError)):
+    for item in exc_chain(exc):
+        if isinstance(item, (ConnectTimeout, RequestsConnectionError, ConnectionError)):
             return "connect"
-        if isinstance(exc, (Timeout, TimeoutError)):
+        if isinstance(item, (Timeout, TimeoutError)):
             return "read"
-        exc = exc.__cause__ or exc.__context__
     return None
 
 
@@ -30,11 +29,7 @@ def diagnose(exc):
 
     from .camera import is_authentication_error
 
-    chain, seen, cur = [], set(), exc
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        chain.append(cur)
-        cur = cur.__cause__ or cur.__context__
+    chain = list(exc_chain(exc))
     if any(isinstance(e, ConnectTimeout) for e in chain):
         return "connect timeout"
     if any(isinstance(e, (Timeout, TimeoutError)) for e in chain):

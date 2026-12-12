@@ -95,7 +95,7 @@ def test_primary_is_probed_at_most_once_per_interval(monkeypatch):
     camera.set_active_host(cam, B)
     probes = []
     monkeypatch.setattr(camera, "tcp_reachable", lambda h, **k: probes.append(h) or False)
-    for second in range(0, daemon.PRIMARY_PROBE_INTERVAL):
+    for second in range(daemon.PRIMARY_PROBE_INTERVAL):
         daemon._maybe_return_to_primary(cam, st, {}, 10_000 + second)
     assert len(probes) == 1
     daemon._maybe_return_to_primary(cam, st, {}, 10_000 + daemon.PRIMARY_PROBE_INTERVAL)

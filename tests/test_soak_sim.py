@@ -64,7 +64,7 @@ def test_memory_measurement_collects_unreachable_cycles_but_keeps_live_objects(t
             return 1.0
 
         monkeypatch.setattr(soak, "rss_mb", measured_rss)
-        simulation = SimpleNamespace(state_files=[], tmp=tmp_path, count_files=lambda: {})
+        simulation = SimpleNamespace(state_files=[], tmp=tmp_path, count_files=dict)
         assert soak.Soak.measure(simulation)["rss_mb"] == 1.0
     finally:
         if was_enabled:
@@ -95,9 +95,9 @@ def test_unknown_feature_is_a_usage_error(capsys):
 
 def test_evaluate_applies_every_limit():
     args = soak.make_parser().parse_args([])
-    sample = {"rss_mb": 50.0, "threads": 5, "files": {n: 1024 for n in soak.STATE_FILES},
+    sample = {"rss_mb": 50.0, "threads": 5, "files": dict.fromkeys(soak.STATE_FILES, 1024),
               "dirs": {"sent": 0, "review": 0}, "ledger": 0,
-              "counts": {n: 0 for n in soak.ARCHIVES}}
+              "counts": dict.fromkeys(soak.ARCHIVES, 0)}
     summary = {"days": 1, "samples": [dict(sample) for _ in range(20)],
                "tick_seconds": {"max": 9.0, "p99": 1, "mean": 0.1}, "exceptions": 2,
                "exception_samples": ["boom"], "shutdown_ok": False}
@@ -174,7 +174,7 @@ def test_evaluate_applies_the_file_growth_limit():
     args = soak.make_parser().parse_args(["--max-files-growth-per-day", "10"])
     samples = []
     for i in range(20):
-        samples.append({"rss_mb": 50.0, "threads": 5, "files": {n: 1 for n in soak.STATE_FILES},
+        samples.append({"rss_mb": 50.0, "threads": 5, "files": dict.fromkeys(soak.STATE_FILES, 1),
                         "dirs": {"sent": 0, "review": 0}, "ledger": 0,
                         "counts": {"sent": 0, "review": 0, "panlimit": i * 100, "tmp": 0}})
     summary = {"days": 1, "samples": samples, "tick_seconds": {"max": 0, "p99": 0, "mean": 0},

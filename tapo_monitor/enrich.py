@@ -282,5 +282,5 @@ def groq_describe(api_key, images, prompt=VISION_PROMPT, model=DEFAULT_MODEL,
             # reach a caption: an unparsed {"person": false, ...} would not read as empty.
             return _text_to_description(reply)
         return _content_to_description(reply)
-    except Exception:
+    except Exception:  # noqa: BLE001 - caption enrichment is optional; any failure means no description
         return ""

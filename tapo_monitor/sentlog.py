@@ -125,10 +125,9 @@ def _index_lock(archive_dir):
 
 
 def _append_index(archive_dir, record):
-    with _index_lock(archive_dir):
-        with open(os.path.join(archive_dir, INDEX_NAME), "a", encoding="utf-8",
-                  opener=_opener) as index:
-            index.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with _index_lock(archive_dir), open(os.path.join(archive_dir, INDEX_NAME), "a", encoding="utf-8",
+              opener=_opener) as index:
+        index.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def compact_index(archive_dir, now, retention_days):

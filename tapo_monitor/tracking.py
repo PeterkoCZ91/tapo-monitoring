@@ -54,7 +54,7 @@ def decide_motion_sensitivity(rain_active, normal, rain, strategy="lower_sensiti
 
 def smarttrack_payload(kinds):
     """Build a setSmartTrackConfig payload enabling only the given SmartTrack kinds."""
-    info = {field: "off" for field in SMARTTRACK_KEYS.values()}
+    info = dict.fromkeys(SMARTTRACK_KEYS.values(), "off")
     for kind in kinds:
         if kind in SMARTTRACK_KEYS:
             info[SMARTTRACK_KEYS[kind]] = "on"
@@ -76,7 +76,7 @@ def guard_setting_matches(cam, getter, expected):
         return actual is not None and str(actual) == str(wanted)
     try:
         return matches(getattr(cam, getter)(), expected)
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; treat as mismatch
         return False
 
 
@@ -95,7 +95,7 @@ def _back_time_already_set(cam, back_time):
     try:
         info = cam.getAutoTrackTarget()
         return str(info.get("back_time")) == str(int(back_time))
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; assume not set
         return False
 
 
@@ -119,13 +119,13 @@ def set_autotrack(cam, enabled, back_time=None):
             cam.executeFunction("setTargetTrackConfig",
                                 {"target_track": {"target_track_info": dict(want)}})
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; try the other namespace
             first_exc = exc
         # Newer firmware (C560WS 1.1.10) knows only the auto_track_target namespace.
         try:
             cam.executeFunction("setAutoTrackTarget", {"auto_track_target": dict(want)})
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - firmware may reject this namespace; fall through to the next form
             pass
         key = getattr(cam, "host", None) or id(cam)
         if key not in _BACK_TIME_WARNED:
@@ -139,13 +139,13 @@ def set_autotrack(cam, enabled, back_time=None):
         try:
             cam.setAutoTrackTarget(enabled)
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - firmware may reject this call; fall through to the next form
             pass
     value = "on" if enabled else "off"
     try:
         cam.executeFunction("setAutoTrackTarget", {"auto_track_target": {"enabled": value}})
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report failure
         return False
 
 
@@ -165,7 +165,7 @@ def verify_autotrack(cam, expected, back_time=None):
             log.warning("camera did not take back_time=%s (reads %s): auto-track will "
                         "still pull the lens home early", back_time, info.get("back_time"))
         return actual == expected
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party camera client raises arbitrary errors; report unverified
         return False
 
 

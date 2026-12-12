@@ -540,7 +540,7 @@ def _trigger_whitelamp_locked(client, force_time):
         if force_time is not None and hasattr(client, "setWhitelampConfig"):
             try:
                 client.setWhitelampConfig(forceTime=int(force_time))
-            except Exception:
+            except Exception:  # noqa: BLE001 - best-effort lamp force-time; the main switch call follows
                 pass
         try:
             state = lamp_on()
@@ -578,7 +578,7 @@ def set_lens_distortion_correction(client, enabled: bool) -> bool:
         if hasattr(client, "setLensDistortionCorrection"):
             client.setLensDistortionCorrection(bool(enabled))
             return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - third-party client raises arbitrary errors; helper must never raise
         log.warning("failed to set LDC (%s): %s", enabled, logsafe.describe(exc))
     return False
 
@@ -589,7 +589,7 @@ def set_tamper_detection(client, enabled: bool, sensitivity: str = "normal") -> 
         if hasattr(client, "setTamperDetection"):
             client.setTamperDetection(bool(enabled), sensitivity)
             return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - third-party client raises arbitrary errors; helper must never raise
         log.warning("failed to set tamper detection: %s", logsafe.describe(exc))
     return False
 
@@ -667,7 +667,7 @@ def set_osd_safe(client, label: str = "", date_enabled: bool = True, week_enable
             }
         client.executeFunction("setOsd", payload)
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - third-party client raises arbitrary errors; OSD is cosmetic
         log.warning("failed to set OSD safely: %s", logsafe.describe(exc))
         return False
 

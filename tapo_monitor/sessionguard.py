@@ -27,7 +27,7 @@ class _State:
             raise SessionRetiredError("Camera session has been retired")
         try:
             allowed_now = self.allowed()
-        except Exception:
+        except Exception:  # noqa: BLE001 - guard predicate failure is treated as not allowed
             allowed_now = False
         if allowed_now:
             return request
@@ -136,7 +136,7 @@ def native_tracking_off(client: Any, *, diagnostics: dict | None = None) -> bool
             if diagnostics is not None:
                 diagnostics["result"] = "verified" if ok else "unverified"
             return ok
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; recorded in diagnostics
             if diagnostics is not None:
                 diagnostics.update(result="error", error=type(exc).__name__)
             return False

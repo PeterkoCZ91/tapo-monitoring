@@ -166,9 +166,7 @@ def lamp_status(snapshot):
     if not isinstance(value, Mapping):
         return None, None
     raw = value.get("status")
-    if isinstance(raw, bool):
-        lit = int(raw)
-    elif isinstance(raw, (int, str)) and str(raw) in ("0", "1"):
+    if isinstance(raw, bool) or isinstance(raw, (int, str)) and str(raw) in ("0", "1"):
         lit = int(raw)
     else:
         return None, None

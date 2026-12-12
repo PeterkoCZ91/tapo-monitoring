@@ -251,6 +251,15 @@ def _finite_timestamp(value, name: str) -> float:
     return value
 
 
+def _validated_range(start, end):
+    """Finite ``(start, end)`` timestamps of a time-range query, ``end`` not before ``start``."""
+    start = _finite_timestamp(start, "start")
+    end = _finite_timestamp(end, "end")
+    if end < start:
+        raise ValueError("end must not precede start")
+    return start, end
+
+
 def _safe_identifier(value, name: str) -> str:
     if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
         raise ValueError(f"{name} must be a short local identifier")
@@ -509,10 +518,7 @@ class EventLedger:
                       key: str | None = None) -> list[dict]:
         """Return a camera's recorded state transitions in time order."""
         camera = _safe_identifier(camera, "camera")
-        start = _finite_timestamp(start, "start")
-        end = _finite_timestamp(end, "end")
-        if end < start:
-            raise ValueError("end must not precede start")
+        start, end = _validated_range(start, end)
         clauses = ["camera = ?", "event_at >= ?", "event_at <= ?"]
         params: list = [camera, start, end]
         if key is not None:
@@ -535,10 +541,7 @@ class EventLedger:
 
     def scene_events(self, *, start: float, end: float, group: str | None = None) -> list[dict]:
         """Return durable scene summaries in event-time order."""
-        start = _finite_timestamp(start, "start")
-        end = _finite_timestamp(end, "end")
-        if end < start:
-            raise ValueError("end must not precede start")
+        start, end = _validated_range(start, end)
         clauses = ["event_at >= ?", "event_at <= ?"]
         params: list = [start, end]
         if group is not None:
@@ -595,10 +598,7 @@ class EventLedger:
     ) -> list[Observation]:
         """Return observations in deterministic event-time order."""
         camera = _safe_identifier(camera, "camera")
-        start = _finite_timestamp(start, "start")
-        end = _finite_timestamp(end, "end")
-        if end < start:
-            raise ValueError("end must not precede start")
+        start, end = _validated_range(start, end)
         clauses = ["camera = ?", "event_at >= ?", "event_at <= ?"]
         params: list = [camera, start, end]
         if source is not None:
@@ -619,10 +619,7 @@ class EventLedger:
     def decisions(self, *, camera: str, start: float, end: float) -> list[dict]:
         """Pipeline decisions for one camera's events in ``[start, end]``, in time order."""
         camera = _safe_identifier(camera, "camera")
-        start = _finite_timestamp(start, "start")
-        end = _finite_timestamp(end, "end")
-        if end < start:
-            raise ValueError("end must not precede start")
+        start, end = _validated_range(start, end)
         with closing(self._connect()) as connection, connection:
             rows = connection.execute(
                 "SELECT event_type, event_at, path, action, observed_at, score, threshold,"
@@ -754,10 +751,7 @@ def read_camera_window(path, *, start: float, end: float, cameras=None,
     telegram, reason) for the same window, in id order. ``decision_paths`` limits the
     decision rows to those delivery paths (default: ``live`` only); ``None`` reads all.
     """
-    start = _finite_timestamp(start, "start")
-    end = _finite_timestamp(end, "end")
-    if end < start:
-        raise ValueError("end must not precede start")
+    start, end = _validated_range(start, end)
     resolved = Path(os.fspath(path)).expanduser()
     if not resolved.is_file():
         raise FileNotFoundError(f"event ledger not found: {resolved}")
@@ -856,7 +850,7 @@ class AuditLedgerHandler(logging.Handler):
                 self._queue.put_nowait((parsed, record.created))
         except queue.Full:
             self.dropped += 1
-        except Exception:
+        except Exception:  # noqa: BLE001 - logging handler must never interrupt the alert pipeline
             # Observability must never interrupt the alert pipeline.
             self.handleError(record)
 

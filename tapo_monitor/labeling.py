@@ -650,7 +650,7 @@ def _verdict_block(records):
 
 
 def _summarize(records):
-    counts = {name: 0 for name in LABELS}
+    counts = dict.fromkeys(LABELS, 0)
     fa_no = fa_decided = miss_yes = miss_decided = 0
     review = {}
     for rec in records:
@@ -1041,7 +1041,7 @@ def _first_alert_block(incidents):
 
 def _incident_block(incidents):
     """Counts, miss and false-alarm rates and alert delay over some incidents. Pure."""
-    counts = {name: 0 for name in INCIDENT_STATUSES}
+    counts = dict.fromkeys(INCIDENT_STATUSES, 0)
     for inc in incidents:
         counts[inc["status"]] += 1
     person = [i for i in incidents if i["status"] == "person"]

@@ -48,7 +48,7 @@ def test_plan_is_seeded_stratified_and_inside_one_segment():
     assert [w["stratum"] for w in a].count("night") == 6
     assert len({w["window"] for w in a}) == 12
     for w in a:
-        assert 0 <= w["start"] and w["start"] + w["duration"] <= 900
+        assert w["start"] >= 0 and w["start"] + w["duration"] <= 900
         h = ra.segment_start(w["file"]).hour
         if w["stratum"] == "day":
             assert 9 <= h < 16

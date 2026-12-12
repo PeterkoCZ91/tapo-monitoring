@@ -105,7 +105,7 @@ def test_fingerprint_is_computed_once(monkeypatch):
 
 
 def test_server_handlers_have_a_timeout():
-    srv = statusd.make_server(lambda: {}, port=0)
+    srv = statusd.make_server(dict, port=0)
     try:
         assert srv.RequestHandlerClass.timeout
         threading.Thread(target=srv.serve_forever, daemon=True).start()

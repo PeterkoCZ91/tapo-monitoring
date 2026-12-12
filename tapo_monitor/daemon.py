@@ -1938,7 +1938,7 @@ def crop_for_subject(cfg, image, out_dir, secrets=None, score_result=None, run_f
     out_path = _unique_jpg(out_dir, "crop_")
     try:
         (run_ffmpeg or _run_crop_ffmpeg)(crop_target, out_path, rect)
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffmpeg runner may raise anything; fall back to the uncropped image
         log.debug("crop_to_subject: ffmpeg failed for %s", crop_target, exc_info=True)
         _safe_unlink(out_path)
         return image
@@ -1979,7 +1979,7 @@ def _reduced(src, out_dir, run=None, width=None):
     out_path = _unique_jpg(out_dir, "small_")
     try:
         (run or _run_downscale)(src, out_path)
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffmpeg runner may raise anything; deliver the original image
         log.debug("downscale failed for %s", src, exc_info=True)
         _safe_unlink(out_path)
         return None
@@ -2002,7 +2002,7 @@ def _archive_copy(image, out_dir):
     out_path = _unique_jpg(out_dir, "archive_")
     try:
         _run_ffmpeg(snapshot.archive_args(native, out_path))
-    except Exception:
+    except Exception:  # noqa: BLE001 - ffmpeg runner may raise anything; archive copy is optional
         log.debug("archive copy failed for %s", native, exc_info=True)
         _safe_unlink(out_path)
         return None
@@ -3196,7 +3196,7 @@ def _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra, *, sc
             sentlog.archive_review_if_configured(
                 image, {**sentlog.review_meta(cfg.name, "hold", etype, None, event),
                         **{k: v for k, v in clip_extra.items() if v is not None}})
-            return
+            return None
         if score is not None and s is None:
             log.warning("scorer unavailable; %s passes %s frame through", path, cfg.name)
         elif s is not None and s < cfg.scorer.threshold:
@@ -3209,13 +3209,13 @@ def _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra, *, sc
             sentlog.archive_review_if_configured(
                 image, {**sentlog.review_meta(cfg.name, "drop", etype, s, event),
                         **{k: v for k, v in clip_extra.items() if v is not None}})
-            return
+            return None
         if not can_alert(etype, event):
             log.info("skip hub clip: cooldown active [%s]", path)
             monitor.audit_event(cfg, event, etype, path, "cooldown", score=s,
                                 threshold=cfg.scorer.threshold if s is not None else None,
                                 extra=clip_extra)
-            return
+            return None
         description = _caption_describe(cfg, secrets["groq_key"], image, secrets.get("vision"))
         caption = notify.build_caption(
             monitor.TYPE_EMOJI.get(etype, "👁"), time_str(clip),
@@ -3233,18 +3233,17 @@ def _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra, *, sc
             on_alert(etype, event, score=s,
                      threshold=cfg.scorer.threshold if score is not None else None)
             return caption
-        else:
-            log.warning("hub clip Telegram delivery failed for %s; retry queued",
-                        cfg.name)
-            # The cursor is already past this clip, so this queue is the only
-            # remaining copy: keep the chosen frame for a bounded retry.
-            state.pending_hub.append({
-                "camera": cfg.name, "start_time": clip["start_time"],
-                "image": image, "caption": caption, "score": s, "etype": etype,
-                "attempts": 1, "queued_at": now, "due_at": now + HUB_RETRY_DELAY,
-                "audit_extra": clip_extra,
-            })
-            queued_image = image
+        log.warning("hub clip Telegram delivery failed for %s; retry queued",
+                    cfg.name)
+        # The cursor is already past this clip, so this queue is the only
+        # remaining copy: keep the chosen frame for a bounded retry.
+        state.pending_hub.append({
+            "camera": cfg.name, "start_time": clip["start_time"],
+            "image": image, "caption": caption, "score": s, "etype": etype,
+            "attempts": 1, "queued_at": now, "due_at": now + HUB_RETRY_DELAY,
+            "audit_extra": clip_extra,
+        })
+        queued_image = image
     finally:
         for frame in frames:
             if frame != queued_image:

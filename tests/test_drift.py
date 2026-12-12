@@ -124,7 +124,7 @@ def test_report_dictionary_has_counts_and_is_json_serializable():
         ({"network": "ok", "events": "degraded"}, "degraded", ("events",)),
         ({"network": "ok"}, "unknown", ("api", "events", "rtsp", "storage")),
         (
-            {name: "ok" for name in ("network", "api", "events", "rtsp", "storage")},
+            dict.fromkeys(("network", "api", "events", "rtsp", "storage"), "ok"),
             "ok",
             (),
         ),

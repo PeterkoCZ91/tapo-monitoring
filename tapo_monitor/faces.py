@@ -138,12 +138,12 @@ def nms(boxes, scores, iou_thr=NMS_IOU):
     return keep
 
 
-def decode(outputs, padded_w, padded_h, width, height, min_score=DEFAULT_MIN_SCORE,
+def decode(outputs, padded_w, width, height, min_score=DEFAULT_MIN_SCORE,
            min_size=DEFAULT_MIN_SIZE):
     """Faces ``[[x1, y1, x2, y2, score], ...]`` (original px, best first) from model outputs.
 
     ``outputs`` maps the YuNet output names (``cls_8``, ``obj_8``, ``bbox_8``, ... for
-    strides 8/16/32) to arrays; ``padded_*`` is the network input size, ``width``/``height``
+    strides 8/16/32) to arrays; ``padded_w`` is the network input width, ``width``/``height``
     the original frame (boxes are clipped to it). A face whose shorter side is under
     ``min_size`` px is dropped.
     """
@@ -232,4 +232,4 @@ class FaceDetector:
         blob[0, :, :h, :w] = np.asarray(img, dtype=np.float32)[:, :, ::-1].transpose(2, 0, 1)
         outputs = dict(zip(self._names, self._session.run(None, {self._input: blob}),
                            strict=True))
-        return decode(outputs, pw, ph, w, h, self.min_score, self.min_size)
+        return decode(outputs, pw, w, h, self.min_score, self.min_size)

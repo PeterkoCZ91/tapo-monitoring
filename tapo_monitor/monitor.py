@@ -41,7 +41,7 @@ def _shape(fn, nargs, min_args, kwnames):
     for kw in (kwnames, ()):
         for n in range(nargs, min_args - 1, -1):
             try:
-                sig.bind(*range(n), **{k: None for k in kw})
+                sig.bind(*range(n), **dict.fromkeys(kw))
             except TypeError:
                 continue
             return n, kw
@@ -439,7 +439,7 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
     started = _time.monotonic()
     try:
         events = cam.getEvents() or []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - third-party camera client raises arbitrary errors; logged, poll continues
         # Camera exception text can contain a session URL (/stok=...), credentials
         # and addresses. Log only a fixed diagnosis, never a slice of that text.
         log.warning("getEvents failed camera=%s protocol=native operation=getEvents "
@@ -544,13 +544,7 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
             # Confirmed person but no live frame: queue an SD follow-up that MUST send
             # (live_sent=False) so the person isn't lost. PIR-backed motion can opt into
             # the same second chance, but still must find a subject in SD before alerting.
-            if defer is not None and etype != "motion":
-                log.warning("defer %s: live snapshot failed, SD follow-up queued", etype)
-                _on_alert(on_alert, etype, event)
-                defer(event, etype, False)
-                audit_event(cfg, event, etype, "live", "defer", reason="snapshot_failed")
-                _observe(observe, event, etype, True)
-            elif defer_motion:
+            if defer is not None and etype != "motion" or defer_motion:
                 log.warning("defer %s: live snapshot failed, SD follow-up queued", etype)
                 _on_alert(on_alert, etype, event)
                 defer(event, etype, False)
@@ -803,7 +797,7 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
     for event, etype in alertable:
         try:
             _process(event, etype)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one bad event must not kill the poll loop; logged and retried
             # The daemon only advances its watermark when run_monitor returns, so the
             # error must not escape (events that already alerted would replay). But a
             # confirmed person must not be lost to a transient failure either: stop here,
@@ -817,7 +811,7 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                       event.get("start_time"))
             try:
                 audit_event(cfg, event, etype, "live", "error", reason=name)
-            except Exception:
+            except Exception:  # noqa: BLE001 - best-effort audit line while already handling a failure
                 pass
             # No poll_observe(False) here: the event API answered, and a False would be
             # reset by the next poll's True, so it could never build an outage duration.

@@ -46,7 +46,7 @@ def _note_retry_after(exc):
     wait = None
     try:
         wait = json.loads(exc.read().decode(errors="replace")).get("parameters", {}).get("retry_after")
-    except Exception:
+    except Exception:  # noqa: BLE001 - malformed error body just means no retry_after hint
         pass
     if wait is None:
         wait = exc.headers.get("Retry-After") if exc.headers else None
@@ -292,12 +292,12 @@ def send_text(token, chat_id, text):
     except urllib.error.HTTPError as exc:
         if exc.code != 400:
             return False
-    except Exception:
+    except Exception:  # noqa: BLE001 - network send is best-effort; failure is reported as False
         return False
     try:
         _post_text(token, chat_id, html.unescape(text), None)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - network send is best-effort; failure is reported as False
         return False
 
 
@@ -310,7 +310,7 @@ def telegram_reachable(token, timeout=5):
     try:
         with urllib.request.urlopen(f"{_API}/bot{token}/getMe", timeout=timeout) as resp:
             return resp.status < 300 and '"ok":true' in resp.read().decode(errors="replace")
-    except Exception:
+    except Exception:  # noqa: BLE001 - reachability probe; any error means unreachable
         return False
 
 
@@ -331,7 +331,7 @@ def _post_photo(token, chat_id, image, caption, record_id=True):
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             return _read_ok(resp, record_id)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - network send is best-effort; failure is classified by _failed_post
         return _failed_post(exc, "sendPhoto")
 
 
@@ -359,7 +359,7 @@ def _post_album(token, chat_id, images, caption):
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
             return _read_ok(resp, True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - network send is best-effort; failure is classified by _failed_post
         return _failed_post(exc, "sendMediaGroup")
 
 
@@ -469,7 +469,7 @@ def _post_video(token, chat_id, video, caption, reply_to, timeout, width, height
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return _read_ok(resp, False)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - network send is best-effort; failure is classified by _failed_post
         return _failed_post(exc, "sendVideo")
 
 

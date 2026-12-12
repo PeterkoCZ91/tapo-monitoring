@@ -175,7 +175,7 @@ def blur_score(path, runner=None, box=None, variance=None):
     runner = runner or _run_blurdetect
     try:
         m = _BLUR_RE.search(runner(path) or "")
-    except Exception:
+    except Exception:  # noqa: BLE001 - blur probe runner may raise anything; treat as unknown
         return None
     return float(m.group(1)) if m else None
 
@@ -419,7 +419,7 @@ def extract_frames(mkv, seg_start, event_start, span, every, out_dir, base, runn
         try:
             runner(["ffmpeg", "-y", "-ss", str(offset), "-protocol_whitelist", "file", "-i", mkv, "-frames:v", "1",
                     "-vf", vf, "-q:v", "2", "-update", "1", out_path])
-        except Exception:
+        except Exception:  # noqa: BLE001 - custom ffmpeg runner may raise anything; skip this frame
             snapshot.safe_unlink(out_path)      # a custom runner may leave a partial file
             continue
         if os.path.exists(out_path) and os.path.getsize(out_path) > 0:

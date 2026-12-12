@@ -86,7 +86,7 @@ class DriftReport:
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable report suitable for a CLI or notification."""
-        counts = {status: 0 for status in sorted(DRIFT_STATUSES)}
+        counts = dict.fromkeys(sorted(DRIFT_STATUSES), 0)
         for result in self.results:
             counts[result.status] += 1
         return {

@@ -71,7 +71,7 @@ def test_status_returns_the_snapshot_as_json():
 
 
 def test_unknown_path_is_404():
-    srv, url = _serve(lambda: {})
+    srv, url = _serve(dict)
     try:
         with pytest.raises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(f"{url}/metrics", timeout=5)
@@ -81,7 +81,7 @@ def test_unknown_path_is_404():
 
 
 def test_post_is_not_answered():
-    srv, url = _serve(lambda: {})
+    srv, url = _serve(dict)
     try:
         req = urllib.request.Request(f"{url}/status", data=b"x")
         with pytest.raises(urllib.error.HTTPError) as err:
