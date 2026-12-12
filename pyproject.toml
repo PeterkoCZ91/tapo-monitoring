@@ -45,7 +45,7 @@ Issues = "https://github.com/PeterkoCZ91/tapo-monitoring/issues"
 Source = "https://github.com/PeterkoCZ91/tapo-monitoring"
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "mypy", "ruff"]
+dev = ["pytest", "pytest-cov", "pytest-xdist", "mypy", "ruff"]
 scorer = ["onnxruntime", "numpy", "Pillow"]
 # pan_limit reads PTZ position over ONVIF; the import is lazy (guard's first poll), so
 # selfcheck passes without it while the guard sits inert. Install where pan_limit is on.
@@ -72,16 +72,28 @@ line-length = 110
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "BLE", "SIM", "C4", "RET", "PIE"]
+select = ["E", "F", "I", "UP", "B", "BLE", "SIM", "C4", "RET", "PIE", "C901"]
 # SIM105/SIM115/SIM102/SIM108/C408 are style-only; SIM103/RET504 would obscure the
 # commented decision tables in daemon.py/scheduling.py/notify.py.
 ignore = ["E501", "SIM105", "SIM115", "SIM102", "SIM108", "C408", "SIM103", "RET504"]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 25
+
 [tool.ruff.lint.per-file-ignores]
+# C901 ratchet: these files already hold functions above the limit (see
+# private slim plan); new code must stay under it, shrink the file's entry when splitting.
+"tapo_monitor/config.py" = ["C901"]
+"tapo_monitor/daemon.py" = ["C901"]
+"tapo_monitor/labeling.py" = ["C901"]
+"tapo_monitor/monitor.py" = ["C901"]
+"tapo_monitor/outbox.py" = ["C901"]
+"tapo_monitor/reviewdigest.py" = ["C901"]
+"tapo_monitor/scorer_service.py" = ["C901"]
+"tapo_monitor/stopguard.py" = ["C901"]
+"tools/soak_report.py" = ["C901"]
 # Tests set env vars / sys.path and use local imports before module import on purpose.
 "tests/**" = ["E402", "BLE001", "PIE810", "SIM117", "RET503", "RET504"]
-# TEMP until the test_daemon.py split is merged, then ruff --fix the new files and drop this.
-"tests/test_daemon.py" = ["RET501", "C420", "PIE807", "SIM300", "E402", "BLE001", "PIE810", "SIM117", "RET503", "RET504"]
 # The benchmark tool formats Markdown tables with printf-style templates.
 "tools/bench_detectors/**" = ["UP031"]
 
