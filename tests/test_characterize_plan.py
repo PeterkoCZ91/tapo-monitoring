@@ -47,15 +47,14 @@ class _PlainCam:
             raise self.nvm_error
 
 
-def test_day_night_write_refusal_is_a_warning_and_not_counted(caplog):
+def test_day_night_write_refusal_is_a_warning_and_counted(caplog):
     cam = _PlainCam(daynight_error=RuntimeError("refused"))
     failures = {}
     with caplog.at_level(logging.WARNING):
         daemon.apply_plan(cam, _plan(night_vision="inf_night"), repair_failures=failures)
     assert ("day_night", "inf_night") in cam.writes
-    assert "failed to set day/night mode inf_night" in caplog.text
-    # unlike _repair(), this path does not feed repair_failures (pinned as is)
-    assert "day_night_mode" not in failures
+    assert "self-heal day_night_mode refused by camera" in caplog.text
+    assert failures["day_night_mode"] == 1
 
 
 def test_non_mapping_lamp_reading_counts_as_drift_and_is_rewritten():

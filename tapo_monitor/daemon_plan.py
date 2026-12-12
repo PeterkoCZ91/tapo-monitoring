@@ -335,6 +335,7 @@ def _repair_motion_sensitivity(cam, plan, lenses, repair_failures, camera):
                     enabled=True, sensitivity=int(plan.motion_sensitivity)),
                 repair_failures)
 
+
 def _repair_day_night_mode(cam, plan, lenses, repair_failures, camera):
     """Force IR/day night vision when the plan asks for it."""
     # Force IR night vision when configured (night_vision: ir). The camera otherwise stays
@@ -349,11 +350,9 @@ def _repair_day_night_mode(cam, plan, lenses, repair_failures, camera):
                              repair_failures, camera)
     elif (plan.night_vision is not None
             and not tracking.guard_setting_matches(cam, "getDayNightMode", plan.night_vision)):
-        try:
-            cam.setDayNightMode(plan.night_vision)
-        except Exception as exc:  # noqa: BLE001 - a camera control failure must not stop polling
-            log.warning("failed to set day/night mode %s: %s", plan.night_vision,
-                        logsafe.describe(exc))
+        _repair("day_night_mode", lambda: cam.setDayNightMode(plan.night_vision),
+                repair_failures)
+
 
 def _repair_person_detection(cam, plan, lenses, reliability_config, repair_failures,
                              camera, repaired):
@@ -392,6 +391,7 @@ def _repair_person_detection(cam, plan, lenses, reliability_config, repair_failu
                 and _repair("person_detection", _person, repair_failures) and repaired is not None):
             repaired.add("person_detection")
 
+
 def _repair_vehicle_detection(cam, lenses, reliability_config, repair_failures, camera):
     """Re-assert vehicle detection OFF every pass."""
     # Keep the camera following people, not cars: the C560WS auto-track swings after any
@@ -408,12 +408,14 @@ def _repair_vehicle_detection(cam, lenses, reliability_config, repair_failures, 
         _repair("vehicle_detection", lambda: cam.setVehicleDetection(False),
                 repair_failures)
 
+
 def _repair_ldc(cam, plan, reliability_config, repair_failures):
     """Re-assert lens distortion correction."""
     if plan.ldc is not None and _repair_allowed(reliability_config, "ldc"):
         if hasattr(cam, "setLensDistortionCorrection"):
             _repair("ldc", lambda: cam.setLensDistortionCorrection(plan.ldc),
                     repair_failures)
+
 
 def _repair_tamper_detection(cam, plan, lenses, reliability_config, repair_failures,
                              camera):
@@ -440,6 +442,7 @@ def _repair_tamper_detection(cam, plan, lenses, reliability_config, repair_failu
             def _tamper():
                 cam.setTamperDetection(plan.tamper_detection, plan.tamper_sensitivity or "normal")
             _repair("tamper_detection", _tamper, repair_failures)
+
 
 def _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failures,
                             camera):
@@ -490,6 +493,7 @@ def _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failu
             if not tracking.guard_setting_matches(cam, "getWhitelampConfig", lamp_expected):
                 _repair("whitelamp_config", _wtl, repair_failures)
 
+
 def _repair_night_vision_mode(cam, plan, lenses, repair_failures, camera):
     """Re-assert the firmware night-vision mode."""
     if (plan.night_vision_mode is not None and lenses is not None
@@ -501,6 +505,7 @@ def _repair_night_vision_mode(cam, plan, lenses, repair_failures, camera):
             repair_failures, camera)
     elif plan.night_vision_mode is not None and hasattr(cam, "setNightVisionModeConfig"):
         _apply_night_vision_mode(cam, plan.night_vision_mode, camera, repair_failures)
+
 
 def _recall_scheduled_preset(cam, plan, privacy_on, hold, linkage, motion_refusals,
                             camera):
