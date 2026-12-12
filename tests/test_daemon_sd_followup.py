@@ -11,6 +11,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _fresh_recall_state,
     _pending,
     _run_pending,
+    patch_daemon,
 )
 
 
@@ -46,9 +47,9 @@ def test_pending_dense_start_does_not_overload_a_serial_uplink(monkeypatch, sour
                 on_frame(frame)
         return frames
 
-    monkeypatch.setattr(daemon, "score_for", lambda c: score)
+    patch_daemon(monkeypatch, "score_for", lambda c: score)
     monkeypatch.setattr(daemon.recclip, "fetch_recording_frames", fetch)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **kw: sent.append(img) or True)
     daemon.process_pending_sd(
@@ -74,8 +75,8 @@ def test_pending_unscored_card_photo_is_marked_unverified_and_degraded(monkeypat
     def fetch(c, start, span=None, out_dir=None, on_frame=None, **kw):
         return frames
 
-    monkeypatch.setattr(daemon, "score_for", lambda c: (lambda frame: None))
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "score_for", lambda c: (lambda frame: None))
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **kw: sent.append(cap) or True)
     real_audit = daemon.monitor.audit_event
@@ -127,9 +128,9 @@ def test_pending_scoring_honours_the_configured_upload_limit(monkeypatch, source
                 on_frame(frame)
         return frames
 
-    monkeypatch.setattr(daemon, "score_for", lambda c: score)
+    patch_daemon(monkeypatch, "score_for", lambda c: score)
     monkeypatch.setattr(daemon.recclip, "fetch_recording_frames", fetch)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **kw: sent.append(img) or True)
     daemon.process_pending_sd(
@@ -155,9 +156,9 @@ def test_pending_recording_source_sends_sharpest(monkeypatch, source):
                          "event": {"start_time": 1000}, "due_at": 1075, "live_sent": False}]
     scores = {"/f0.jpg": 0.2, "/f1.jpg": 0.9, "/f2.jpg": 0.7}
     blur = {"/f1.jpg": 8.0, "/f2.jpg": 3.0}          # f2 sharper than the higher-scoring f1
-    monkeypatch.setattr(daemon, "score_for", lambda cfg_: (lambda f: scores[f]))
+    patch_daemon(monkeypatch, "score_for", lambda cfg_: (lambda f: scores[f]))
     monkeypatch.setattr(daemon.recclip, "blur_score", lambda f: blur[f])
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(img) or True)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
@@ -194,9 +195,9 @@ def test_pending_largest_pick_sends_the_bigger_subject_from_a_dense_start(monkey
     def fetch(c, s, span=None, out_dir=None, **kw):
         fetches.append(kw.get("dense"))
         return list(scores)
-    monkeypatch.setattr(daemon, "score_for", lambda cfg_: score)
+    patch_daemon(monkeypatch, "score_for", lambda cfg_: score)
     monkeypatch.setattr(daemon.recclip, "blur_score", lambda f, box=None: blur[f])
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(img) or True)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
@@ -425,7 +426,7 @@ def test_card_early_span_defaults_and_is_validated():
 def test_card_early_look_skips_a_window_too_short_to_split(monkeypatch):
     # A span capped below 24 s cannot be split; 20 is below the 36 s floor anyway, so
     # force the cap through the first-span helper.
-    monkeypatch.setattr(daemon, "sd_followup_spans", lambda *a: (20, 20))
+    patch_daemon(monkeypatch, "sd_followup_spans", lambda *a: (20, 20))
     _, state, _, _ = _card_early_followup(monkeypatch)
     entry = state.pending_sd[0]
     assert entry["span"] == 20 and "rest_span" not in entry
@@ -526,7 +527,7 @@ def test_card_rest_with_no_frames_after_a_checked_early_look_drops(monkeypatch):
     sent, live, resolved = [], [], []
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(img) or True)
-    monkeypatch.setattr(daemon, "resolve_outbox", lambda cfg_, ev, why: resolved.append(why))
+    patch_daemon(monkeypatch, "resolve_outbox", lambda cfg_, ev, why: resolved.append(why))
     frames = [["/tmp/early.jpg"], []]
     def snapshot_for(_cfg):
         return lambda cam, ev: live.append(ev) or "/tmp/live.jpg"
@@ -546,7 +547,7 @@ def test_card_reads_that_both_fail_fall_back_to_the_live_grab(monkeypatch):
     sent, live = [], []
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(img) or True)
-    monkeypatch.setattr(daemon, "score_for", lambda cfg_: None)
+    patch_daemon(monkeypatch, "score_for", lambda cfg_: None)
     def snapshot_for(_cfg):
         return lambda cam, ev: live.append(ev) or "/tmp/live.jpg"
     run = lambda now: daemon.process_pending_sd(  # noqa: E731
@@ -565,7 +566,7 @@ def test_card_rest_goes_to_the_card_subprocess_with_its_offset(monkeypatch):
         calls.append((start_time, span, kw))
         return ["/tmp/nobody.jpg"]
     monkeypatch.setattr(daemon.sdclip, "fetch_sd_frames_subprocess", fake_subprocess)
-    monkeypatch.setattr(daemon, "score_for", lambda cfg_: None)   # groq: "empty scene"
+    patch_daemon(monkeypatch, "score_for", lambda cfg_: None)   # groq: "empty scene"
     run = lambda now: daemon.process_pending_sd(  # noqa: E731
         app, {"a": Cam()}, state, now=now, secrets=secrets,
         snapshot_for=lambda _cfg: (lambda cam, ev: None), time_str=lambda ev: "T")
@@ -621,9 +622,9 @@ def test_recording_frames_are_scored_while_the_next_is_extracted(monkeypatch):
         return {"/f0.jpg": 0.2, "/f1.jpg": 0.9}[frame]
     score.boxes = {}
     monkeypatch.setattr(daemon.recclip, "fetch_recording_frames", fetch)
-    monkeypatch.setattr(daemon, "score_for", lambda cfg_: score)
+    patch_daemon(monkeypatch, "score_for", lambda cfg_: score)
     monkeypatch.setattr(daemon.recclip, "blur_score", lambda f, **k: 1.0)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(img) or True)
     daemon.process_pending_sd(app, {"a": Cam()}, state, now=state.pending_sd[0]["due_at"],

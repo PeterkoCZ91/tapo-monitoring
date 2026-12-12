@@ -1,7 +1,7 @@
 """A camera that sleeps between events is never logged in to by the daemon."""
 from tapo_monitor import camera as camera_mod
 from tapo_monitor import config as cfg
-from tapo_monitor import daemon
+from tapo_monitor import daemon, panlimit
 
 SECRETS = {"telegram_token": "t", "telegram_chat": "c", "groq_key": ""}
 
@@ -73,7 +73,7 @@ def test_status_marks_batterywake_without_control_health():
 def test_twin_and_pan_guard_never_touch_a_batterywake_camera(monkeypatch):
     app = _wake_app(pan_limit={"enabled": True})
     state = daemon.MonitorState()
-    monkeypatch.setattr(daemon.panlimit, "build_ptz",
+    monkeypatch.setattr(panlimit, "build_ptz",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("ONVIF login")))
     probed = []
 

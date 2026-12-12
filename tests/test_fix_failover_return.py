@@ -6,6 +6,7 @@ import pytest
 
 from tapo_monitor import camera, cli, daemon, health
 from tapo_monitor import config as cfg
+from tests._daemon_helpers import patch_daemon
 
 A, B = "203.0.113.10", "198.51.100.20"
 
@@ -33,7 +34,7 @@ def _st():
 def test_return_needs_three_consecutive_probes(monkeypatch):
     cam, st = _cam(), _st()
     camera.set_active_host(cam, B)
-    monkeypatch.setattr(daemon, "PRIMARY_PROBE_INTERVAL", 0)
+    patch_daemon(monkeypatch, "PRIMARY_PROBE_INTERVAL", 0)
     answers = iter([True, True, False, True, True, True])
     monkeypatch.setattr(camera, "tcp_reachable", lambda h, **k: next(answers))
     results = [daemon._maybe_return_to_primary(
@@ -47,7 +48,7 @@ def test_no_return_right_after_switch(monkeypatch):
     cam, st = _cam(), _st()
     camera.set_active_host(cam, B)
     st.host_switched_at["c"] = 9_900
-    monkeypatch.setattr(daemon, "PRIMARY_PROBE_INTERVAL", 0)
+    patch_daemon(monkeypatch, "PRIMARY_PROBE_INTERVAL", 0)
     monkeypatch.setattr(camera, "tcp_reachable", lambda h, **k: True)
     for _ in range(5):
         assert daemon._maybe_return_to_primary(cam, st, {}, 10_000) is None
@@ -112,7 +113,7 @@ from tests.test_host_failover import _Client
 def _ready(monkeypatch, *, mac="AA-BB", login_ok=None):
     """Camera failed over to B; both ping, primary A answers TCP. ``login_ok``: hosts that log in."""
     built = []
-    monkeypatch.setattr(daemon, "PRIMARY_PROBE_INTERVAL", 0)
+    patch_daemon(monkeypatch, "PRIMARY_PROBE_INTERVAL", 0)
     monkeypatch.setattr(camera, "ping_reachable", lambda host: True)
     monkeypatch.setattr(camera, "tcp_reachable", lambda host, **k: True)
 

@@ -14,7 +14,7 @@ only the edge of the world:
   retries are patched to return at once);
 * :class:`FakeCamera` — a scripted pytapo client: queued events, preset positions, a pan
   axis auto-track can push past its span, privacy mode, motor refusals, going offline;
-* ONVIF — ``daemon.panlimit`` is patched to read and move the same :class:`FakeCamera`;
+* ONVIF — ``panlimit`` is patched to read and move the same :class:`FakeCamera`;
 * the notifier — ``notify.send_photo``/``send_text`` record instead of calling Telegram;
 * the RTSP grab — ``snapshot_for`` writes a small file, or fails while ``rtsp_ok`` is off;
   the live pass and the sampler's follow-up grabs share it.
@@ -41,7 +41,19 @@ import types
 
 from tapo_monitor import camera as camera_api
 from tapo_monitor import config as cfg_mod
-from tapo_monitor import daemon, enrich, health, notify, runtime_state, tracking, twin
+from tapo_monitor import (
+    daemon,
+    daemon_alert,
+    daemon_connect,
+    daemon_notices,
+    enrich,
+    health,
+    notify,
+    panlimit,
+    runtime_state,
+    tracking,
+    twin,
+)
 
 START = 1_790_000_000.0          # a fixed epoch (2026-09) so captions/windows are stable
 PERSON_BIT = 524288              # events_1 bit 19: camera-confirmed AI person
@@ -354,9 +366,15 @@ class Scenario:
                     "TAPO_REVIEW_DIGEST_TIME"):
             mp.delenv(var, raising=False)
         # Module-level throttles that would otherwise leak between scenarios.
-        mp.setattr(daemon, "_recall_state", {})
-        mp.setattr(daemon, "_app_silenced", set())
-        mp.setattr(daemon, "_app_push_logged", set())
+        recall_state = {}
+        mp.setattr(daemon, "_recall_state", recall_state)
+        mp.setattr(daemon_connect, "_recall_state", recall_state)
+        silenced = set()
+        mp.setattr(daemon, "_app_silenced", silenced)
+        mp.setattr(daemon_alert, "_app_silenced", silenced)
+        logged = set()
+        mp.setattr(daemon, "_app_push_logged", logged)
+        mp.setattr(daemon_notices, "_app_push_logged", logged)
         mp.setattr(tracking, "_BACK_TIME_WARNED", set())
         # Nothing sleeps: auto-track verify waits 1-6 s, connect retries 5 s apart.
         mp.setattr(tracking, "_time", types.SimpleNamespace(sleep=lambda _s: None))
@@ -374,12 +392,12 @@ class Scenario:
         # set) would start a real ffmpeg against the fake host: it finds nothing.
         mp.setattr(daemon.snapshot, "capture_rtsp", lambda *a, **k: None)
         # ONVIF: the guard reads and moves the same fake lens the control pass recalls.
-        bounds_from_presets = daemon.panlimit.bounds_from_presets
-        mp.setattr(daemon.panlimit, "build_ptz", self._build_ptz)
-        mp.setattr(daemon.panlimit, "read_preset_bounds",
+        bounds_from_presets = panlimit.bounds_from_presets
+        mp.setattr(panlimit, "build_ptz", self._build_ptz)
+        mp.setattr(panlimit, "read_preset_bounds",
                    lambda ptz, tok: bounds_from_presets(list(ptz.presets.items())))
-        mp.setattr(daemon.panlimit, "read_pan_x", self._read_pan_x)
-        mp.setattr(daemon.panlimit, "goto_preset", self._goto_preset)
+        mp.setattr(panlimit, "read_pan_x", self._read_pan_x)
+        mp.setattr(panlimit, "goto_preset", self._goto_preset)
 
     def _login(self, host):
         cam = self._by_host[host]

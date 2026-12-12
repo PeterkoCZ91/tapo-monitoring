@@ -17,6 +17,7 @@ import time
 import pytest
 
 from tapo_monitor import daemon, sdworker, twin
+from tests._daemon_helpers import patch_daemon
 from tests.scenario import (
     START,
     Scenario,
@@ -209,7 +210,7 @@ def test_a_guard_goto_refused_by_a_parked_lens_keeps_the_onvif_client(monkeypatc
     def counting_build(*a, **k):
         builds.append(sc.clock.now)
         return build(*a, **k)
-    monkeypatch.setattr("tapo_monitor.daemon.panlimit.build_ptz", counting_build)
+    monkeypatch.setattr("tapo_monitor.panlimit.build_ptz", counting_build)
     cam = sc.cams["a"]
     sc.run(90)                                   # 0..85
     cam.privacy = True
@@ -1232,7 +1233,7 @@ def _low_scorer(monkeypatch):
             return 0.1
         score.boxes = {}
         return score
-    monkeypatch.setattr(daemon, "score_for", score_for)
+    patch_daemon(monkeypatch, "score_for", score_for)
 
 
 def _c545d(**overrides):

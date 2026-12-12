@@ -3,6 +3,7 @@
 import pytest
 
 from tapo_monitor import config, daemon, monitor
+from tests._daemon_helpers import patch_daemon
 
 HOST = "203.0.113.10"
 
@@ -115,7 +116,7 @@ def _run_sampler(app, monkeypatch, *, night):
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **k: sent.append(cap) or True)
     monkeypatch.setattr(daemon.scorer, "score_image", lambda *a, **k: None)
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     monkeypatch.setattr(daemon.sentlog, "archive_review_if_configured",
                         lambda image, meta: archived.append(meta))
     daemon.process_sampler(app, {"a": object()}, state, now=1035,
@@ -156,8 +157,8 @@ def _run_card(app, monkeypatch, *, night):
     state = daemon.MonitorState()
     state.pending_sd = [{"camera": "a", "etype": "person", "event": {"start_time": 1000},
                          "due_at": 1075, "live_sent": False}]
-    monkeypatch.setattr(daemon, "score_for", lambda c: (lambda frame: None))
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "score_for", lambda c: (lambda frame: None))
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda tok, chat, img, cap, **kw: sent.append(cap) or True)
     monkeypatch.setattr(daemon.sentlog, "archive_review_if_configured",
@@ -186,8 +187,8 @@ def test_hub_clip_unscored_at_night_is_held(monkeypatch):
     cam = _card_app().cameras[0]
     monkeypatch.setattr(daemon.sentlog, "archive_review_if_configured",
                         lambda image, meta: archived.append(meta))
-    monkeypatch.setattr(daemon, "send_alert_photo", lambda *a, **k: sent.append(a) or True)
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "send_alert_photo", lambda *a, **k: sent.append(a) or True)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     daemon._deliver_hub_frames(cam, daemon.MonitorState(), {"start_time": 1000},
                                {"start_time": 1000}, "motion", "/tmp/h.jpg", {},
                                score=lambda frame: None, can_alert=lambda *a: True,

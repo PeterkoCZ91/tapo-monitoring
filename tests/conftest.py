@@ -59,9 +59,13 @@ def _no_random_drop_sample(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_app_silence(monkeypatch):
     """Tapo-app notification silencing is module-level state in the daemon: start empty."""
-    from tapo_monitor import daemon
-    monkeypatch.setattr(daemon, "_app_silenced", set())
-    monkeypatch.setattr(daemon, "_app_push_logged", set())
+    from tapo_monitor import daemon, daemon_alert, daemon_notices
+    fresh = set()
+    for mod in (daemon, daemon_alert):
+        monkeypatch.setattr(mod, "_app_silenced", fresh)
+    logged = set()
+    for mod in (daemon, daemon_notices):
+        monkeypatch.setattr(mod, "_app_push_logged", logged)
 
 
 @pytest.fixture(autouse=True)

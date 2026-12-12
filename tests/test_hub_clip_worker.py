@@ -4,6 +4,7 @@ import pytest
 
 from tapo_monitor import config as cfg
 from tapo_monitor import daemon, runtime_state, sdworker
+from tests._daemon_helpers import patch_daemon
 from tests.test_daemon import (
     _clip,
     _clip_frames,
@@ -185,7 +186,7 @@ def test_queue_is_saved_before_the_cursor_moves_past_the_clip(notify_counter, tm
         return real_cursor(*a, **k)
 
     monkeypatch.setattr(runtime_state, "save", save)
-    monkeypatch.setattr(daemon, "save_hub_cursor", save_cursor)
+    patch_daemon(monkeypatch, "save_hub_cursor", save_cursor)
     _pass(app, state, tmp_path, _DeferredWorker(), 1200, hub=_FakeHub(clips=[[_clip(1100)]]))
     assert order[:2] == ["queue", "cursor"]
 

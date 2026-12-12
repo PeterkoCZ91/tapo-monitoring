@@ -6,6 +6,7 @@ import pytest
 
 from tapo_monitor import alertclip
 from tapo_monitor import config as cfg
+from tests._daemon_helpers import patch_daemon
 
 HOST = "203.0.113.10"
 SECRETS = {"telegram_token": "T", "telegram_chat": "C"}
@@ -391,8 +392,8 @@ def fake_telegram(monkeypatch, tmp_path):
     monkeypatch.setattr(daemon.notify, "clear_last_message_id",
                         lambda: last.update(id=None), raising=False)
     monkeypatch.setattr(daemon.notify, "last_message_id", lambda: last["id"], raising=False)
-    monkeypatch.setattr(daemon, "_clips", alertclip.ClipQueue())
-    monkeypatch.setattr(daemon, "crop_for_subject", lambda cfg, image, *a, **k: image)
+    patch_daemon(monkeypatch, "_clips", alertclip.ClipQueue())
+    patch_daemon(monkeypatch, "crop_for_subject", lambda cfg, image, *a, **k: image)
     image = tmp_path / "snap.jpg"
     image.write_bytes(b"jpg")
     return daemon, str(image), photos

@@ -24,6 +24,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _vehicle_app,
     _vehicle_scores,
     _vehicle_sd,
+    patch_daemon,
 )
 from tests.test_daemon import _loiter_app, _run_loiter_ticks
 
@@ -45,8 +46,8 @@ def test_a_held_frame_send_marks_the_open_burst_only_when_it_showed_a_person(
     frame.write_bytes(b"\xff\xd8held")
     group = {"event": {"start_time": 1030.0}, "started": 1000.0, "hold_path": str(frame),
              "hold_score": held_score}
-    monkeypatch.setattr(daemon, "send_alert_photo", lambda *a, **k: True)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "send_alert_photo", lambda *a, **k: True)
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     daemon._send_held_frame(app, camera, state, group, now=1200.0,
                             secrets={"groq_key": ""}, time_str=lambda _e: "T",
                             reason="hold_expiry_send", threshold=0.45,
@@ -62,8 +63,8 @@ def test_a_held_frame_send_records_the_passage_start(monkeypatch, tmp_path):
     frame.write_bytes(b"\xff\xd8held")
     group = {"event": {"start_time": 1030.0}, "started": 1000.0, "hold_path": str(frame),
              "hold_score": 0.9}
-    monkeypatch.setattr(daemon, "send_alert_photo", lambda *a, **k: True)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "send_alert_photo", lambda *a, **k: True)
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     daemon._send_held_frame(app, camera, state, group, now=1200.0,
                             secrets={"groq_key": ""}, time_str=lambda _e: "T",
                             reason="hold_expiry_send", threshold=0.45,
@@ -115,8 +116,8 @@ def test_an_sd_delivery_marks_the_open_burst_of_the_same_passage(monkeypatch, tm
     job = daemon._SdJob(entry=motion_entry, cfg=camera, out_dir=str(tmp_path / "job"),
                         span=36, offset=0, full_span=36, scored=True)
     pick = daemon._SdPick(frames=[str(frame)], image=str(frame), score=0.79)
-    monkeypatch.setattr(daemon, "send_alert_photo", lambda *a, **k: True)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "send_alert_photo", lambda *a, **k: True)
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     kept = daemon._finish_sd_followup(app, {}, state, job, pick, None, now=1100.0,
                                       secrets={"groq_key": "", "face_names": {}},
                                       snapshot_for=None, time_str=lambda _e: "T",
@@ -134,7 +135,7 @@ def test_defer_answers_whether_it_queued(monkeypatch):
         return last_seen
 
     monkeypatch.setattr(daemon.monitor, "run_monitor", fake_run_monitor)
-    monkeypatch.setattr(daemon, "score_for", lambda _cfg: None)
+    patch_daemon(monkeypatch, "score_for", lambda _cfg: None)
     state = daemon.MonitorState()
     daemon.run_monitor_pass(app, {"a": object()}, state, now=2000.0,
                             secrets={"groq_key": "", "telegram_token": "t",
@@ -300,7 +301,7 @@ def _run_zoned_loiter(monkeypatch, tmp_path, boxes, zones):
                         "person_scores": [0.9] * len(boxes), "person_boxes": boxes}).encode()
     monkeypatch.setattr(daemon.scorer.urllib.request, "urlopen",
                         lambda req, timeout=10: io.BytesIO(body))
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     frame = tmp_path / "x.jpg"
     frame.write_bytes(b"jpg")
     app = cfg.load_config_from_dict({"groq": {}, "cameras": [{
@@ -482,7 +483,7 @@ def test_sampler_vehicle_outside_the_alert_zone_is_ignored(monkeypatch, tmp_path
     monkeypatch.setattr(daemon.enrich, "groq_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.scorer.urllib.request, "urlopen",
                         lambda req, timeout=10: io.BytesIO(body))
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     frame = tmp_path / "f.jpg"
     frame.write_bytes(b"jpg")
     state = daemon.MonitorState()

@@ -14,6 +14,7 @@ import pytest
 
 from tapo_monitor import config as cfg
 from tapo_monitor import daemon, runtime_state, sdworker
+from tests._daemon_helpers import patch_daemon
 
 SECRETS = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
 
@@ -330,7 +331,7 @@ def test_the_job_dir_is_removed_whatever_the_outcome(monkeypatch, outcome):
         _, on_alert = daemon.alert_gate(state, "a", app.alerts.cooldown, 1082)
         on_alert("motion", entry["event"])
     if outcome == "muted":
-        monkeypatch.setattr(daemon, "camera_muted", lambda *a: True)
+        patch_daemon(monkeypatch, "camera_muted", lambda *a: True)
     worker.finish()
     assert os.path.isdir(reads.dirs[0])
     sent = _drain(monkeypatch, app, state, 1090, reads, worker,

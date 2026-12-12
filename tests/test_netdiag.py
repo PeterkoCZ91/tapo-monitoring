@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tapo_monitor import netdiag
+from tests._daemon_helpers import patch_daemon
 
 IP = "203.0.113.10"
 
@@ -242,7 +243,7 @@ def test_daemon_connect_polls_camera_signal_after_login(monkeypatch, answer):
     monkeypatch.setattr(camera, "tapo_factory", lambda *a: (lambda: None))
     monkeypatch.setattr(camera, "connect", lambda f: (Client([answer]), None))
     monkeypatch.setattr(camera, "observe_client_requests", lambda *a, **k: None)
-    monkeypatch.setattr(daemon, "resolve_camera_credentials", lambda c: ("u", "p", None))
+    patch_daemon(monkeypatch, "resolve_camera_credentials", lambda c: ("u", "p", None))
     client, err = daemon._connect_camera({}, state, now=100)(cam)
     assert client is not None
     assert polled == [("c", 100)]

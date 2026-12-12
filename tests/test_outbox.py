@@ -7,7 +7,8 @@ import threading
 import pytest
 
 from tapo_monitor import config as cfg
-from tapo_monitor import daemon, outbox, scorer, sentlog
+from tapo_monitor import daemon, daemon_alert, outbox, scorer, sentlog
+from tests._daemon_helpers import patch_daemon
 from tests.conftest import FakeResponse
 
 SECRETS = {"telegram_token": "t", "telegram_chat": "c", "groq_key": ""}
@@ -103,7 +104,7 @@ def test_default_dir_sits_beside_the_state_files(tmp_path):
         assert box.dir == str(tmp_path / "tapo-monitor" / "outbox")
         assert box.max_bytes == 64 * 1024 * 1024
     finally:
-        daemon._outbox = None
+        daemon_alert._outbox = None
 
 
 # ── capture and dedupe through the send funnel ──────────────────────────────
@@ -111,12 +112,12 @@ def test_default_dir_sits_beside_the_state_files(tmp_path):
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     b = _box(tmp_path)
-    monkeypatch.setattr(daemon, "_outbox", b)
+    monkeypatch.setattr(daemon_alert, "_outbox", b)
     return b
 
 
 def test_failed_send_is_captured_with_its_metadata(box, tmp_path, monkeypatch):
-    monkeypatch.setattr(daemon, "_deliver_alert_photo", lambda *a, **k: False)
+    patch_daemon(monkeypatch, "_deliver_alert_photo", lambda *a, **k: False)
     cam = _app().cameras[0]
     image = _frame(tmp_path)
     ok = daemon.send_alert_photo(cam, SECRETS, image, "👤 caption",
@@ -135,15 +136,15 @@ def test_failed_send_is_captured_with_its_metadata(box, tmp_path, monkeypatch):
 
 
 def test_nothing_is_captured_when_the_outbox_is_off(tmp_path, monkeypatch):
-    monkeypatch.setattr(daemon, "_outbox", None)
-    monkeypatch.setattr(daemon, "_deliver_alert_photo", lambda *a, **k: False)
+    monkeypatch.setattr(daemon_alert, "_outbox", None)
+    patch_daemon(monkeypatch, "_deliver_alert_photo", lambda *a, **k: False)
     daemon.send_alert_photo(_app().cameras[0], SECRETS, _frame(tmp_path), "x",
                             incident="yard-1790000000")
     assert not (tmp_path / "outbox").exists()
 
 
 def test_a_collect_only_camera_is_never_captured(box, tmp_path, monkeypatch):
-    monkeypatch.setattr(daemon, "_deliver_alert_photo", lambda *a, **k: False)
+    patch_daemon(monkeypatch, "_deliver_alert_photo", lambda *a, **k: False)
     cam = _app(telegram_alerts=False).cameras[0]
     daemon.send_alert_photo(cam, SECRETS, _frame(tmp_path), "x", incident="yard-1790000000")
     assert box.entries() == []
@@ -151,7 +152,7 @@ def test_a_collect_only_camera_is_never_captured(box, tmp_path, monkeypatch):
 
 def test_a_later_delivery_of_the_incident_removes_its_entry(box, tmp_path, monkeypatch):
     results = iter([False, True])
-    monkeypatch.setattr(daemon, "_deliver_alert_photo", lambda *a, **k: next(results))
+    patch_daemon(monkeypatch, "_deliver_alert_photo", lambda *a, **k: next(results))
     cam = _app().cameras[0]
     daemon.send_alert_photo(cam, SECRETS, _frame(tmp_path), "live", incident="yard-1790000000",
                             send_path="live")
@@ -387,7 +388,7 @@ def test_delay_formatting():
 # ── daemon wiring ────────────────────────────────────────────────────────────
 
 def test_outbox_pass_is_a_no_op_when_off(monkeypatch):
-    monkeypatch.setattr(daemon, "_outbox", None)
+    monkeypatch.setattr(daemon_alert, "_outbox", None)
     assert daemon.outbox_pass(_app(), daemon.MonitorState(), now=T0, secrets=SECRETS) is None
 
 
@@ -632,7 +633,7 @@ def test_max_entries_evicts_non_persons_first(tmp_path):
 
 
 def test_a_collect_only_success_does_not_mark_telegram_reachable(box, tmp_path, monkeypatch):
-    monkeypatch.setattr(daemon, "_deliver_alert_photo", lambda *a, **k: True)
+    patch_daemon(monkeypatch, "_deliver_alert_photo", lambda *a, **k: True)
     cam = _app(telegram_alerts=False).cameras[0]
     daemon.send_alert_photo(cam, SECRETS, _frame(tmp_path), "x", incident="yard-1790000000")
     assert box.last_ok_at is None
@@ -648,7 +649,7 @@ def test_the_hub_retry_passes_the_stored_event_type(monkeypatch, tmp_path):
         seen.update(kw)
         return True
 
-    monkeypatch.setattr(daemon, "send_alert_photo", fake_send)
+    patch_daemon(monkeypatch, "send_alert_photo", fake_send)
     monkeypatch.setattr(daemon.monitor, "audit_event", lambda *a, **k: None)
     state = daemon.MonitorState()
     state.pending_hub.append({"camera": "yard", "start_time": T0 - 60,
@@ -687,7 +688,7 @@ def test_configure_warns_without_a_review_log(tmp_path, caplog):
                                     env={**env, "TAPO_REVIEW_LOG_DIR": str(tmp_path / "r")})
         assert not caplog.records
     finally:
-        daemon._outbox = None
+        daemon_alert._outbox = None
 
 
 def test_an_unreadable_sidecar_is_kept_a_corrupt_one_is_dropped(tmp_path):
@@ -788,7 +789,7 @@ def test_outbox_enforces_new_byte_limit_on_startup(tmp_path):
         box = daemon.configure_outbox(_app({"enabled": True, "max_bytes": limit}), env=env)
         assert [entry.incident for entry in box.entries()] == [keep.incident]
     finally:
-        daemon._outbox = None
+        daemon_alert._outbox = None
 
 def test_outbox_full_disk_does_not_break_capture(tmp_path, monkeypatch, caplog):
     box = _box(tmp_path, max_bytes=10_000)

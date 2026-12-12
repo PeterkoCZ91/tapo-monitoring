@@ -1,7 +1,28 @@
+import importlib
+import pkgutil
+
 import pytest
 
+import tapo_monitor
 from tapo_monitor import config as cfg
 from tapo_monitor import daemon
+
+
+def patch_daemon(monkeypatch, name, value):
+    """Replace ``name`` in ``daemon`` and in every ``daemon_*`` module that holds it.
+
+    ``daemon.py`` is being split into sibling modules and each one looks a name up in
+    its own namespace, so a plain ``setattr(daemon, ...)`` would stop reaching the
+    code that moved. Patching every module that has the name keeps one call site.
+    """
+    hit = False
+    for info in pkgutil.iter_modules(tapo_monitor.__path__):
+        if info.name == "daemon" or info.name.startswith("daemon_"):
+            mod = importlib.import_module(f"tapo_monitor.{info.name}")
+            if hasattr(mod, name):
+                monkeypatch.setattr(mod, name, value)
+                hit = True
+    assert hit, f"no daemon module has {name}"
 
 
 @pytest.fixture(autouse=True)
@@ -12,7 +33,7 @@ def _fresh_recall_state(monkeypatch):
     silences the next test that logs the same one — order-dependently, which is the
     worst way to find out.
     """
-    monkeypatch.setattr(daemon, "_recall_state", {})
+    patch_daemon(monkeypatch, "_recall_state", {})
 
 
 def _cam(**overrides):
@@ -148,7 +169,7 @@ def _run_sampler(app, state, now, sent, monkeypatch, *, score=0.9, snap="/tmp/f.
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw: None if score is None
                         else {"person": score, "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
     daemon.process_sampler(app, {"a": object()}, state, now=now, secrets=secrets,
                            snapshot_for=lambda c: (lambda cam, ev: snap),
@@ -308,7 +329,7 @@ def _run_vehicle_sampler(app, state, sent, monkeypatch, result, now=1035):
     monkeypatch.setattr(daemon.enrich, "groq_describe", lambda *a, **k: "")
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw: result)
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
     daemon.process_sampler(app, {"a": object()}, state, now=now, secrets=secrets,
                            snapshot_for=lambda c: (lambda cam, ev: "/tmp/f.jpg"),

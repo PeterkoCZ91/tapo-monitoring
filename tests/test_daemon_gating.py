@@ -10,6 +10,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _fresh_recall_state,
     _group,
     _no_snapshot,
+    patch_daemon,
 )
 from tests.conftest import FakeResponse as _Resp
 
@@ -85,7 +86,7 @@ def test_sampler_skips_night_only_camera_by_day(monkeypatch):
     state = daemon.MonitorState()
     state.groups["a"] = _group()
     monkeypatch.setattr(daemon.notify, "send_photo", lambda *a, **k: sent.append(a))
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
     daemon.process_sampler(app, {"a": object()}, state, now=1035, secrets=secrets,
                            snapshot_for=lambda c: (lambda cam, ev: "/tmp/f.jpg"),
@@ -550,7 +551,7 @@ def test_motion_sd_short_window_retries_full_span(monkeypatch):
                          "due_at": 0, "live_sent": False,
                          "span": 48, "full_span": 120}]
     calls = []
-    monkeypatch.setattr(daemon, "score_for", lambda _cfg: lambda _path: 0.01)
+    patch_daemon(monkeypatch, "score_for", lambda _cfg: lambda _path: 0.01)
 
     def fetch_frames(_cfg, _start, span=None, out_dir=None):
         calls.append(span)
@@ -571,12 +572,12 @@ def test_default_snapshot_skips_the_twin_when_grab_is_already_delivery_width(
     grabbed.write_bytes(b"jpeg")
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", lambda url, **kw: str(grabbed))
     monkeypatch.setattr(daemon.snapshot, "image_size", lambda p: (1280, 720))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     def _no_downscale(*a, **k):
         raise AssertionError("must not downscale a frame already at delivery width")
 
-    monkeypatch.setattr(daemon, "_reduced", _no_downscale)
+    patch_daemon(monkeypatch, "_reduced", _no_downscale)
 
     out = daemon._default_snapshot(_cam(crop_to_subject=True, crop_from_native=True))(
         None, None)
@@ -594,9 +595,9 @@ def test_default_snapshot_carries_native_height_on_the_twin(monkeypatch, tmp_pat
     scene.write_bytes(b"1280")
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", lambda url, **kw: str(native))
     monkeypatch.setattr(daemon.snapshot, "image_size", lambda p: (3840, 2160))
-    monkeypatch.setattr(daemon, "_reduced",
+    patch_daemon(monkeypatch, "_reduced",
                         lambda src, out_dir, run=None, width=None: str(scene))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     out = daemon._default_snapshot(_cam(crop_to_subject=True, crop_from_native=True))(
         None, None)
@@ -735,7 +736,7 @@ def test_run_monitor_pass_live_alert_goes_through_the_cropping_sender(monkeypatc
     frame.write_bytes(b"\xff\xd8LIVE")
     cropped = []
 
-    monkeypatch.setattr(daemon, "crop_for_subject",
+    patch_daemon(monkeypatch, "crop_for_subject",
                         lambda *a, **k: cropped.append(a[1]) or a[1])
     monkeypatch.setattr(daemon.notify, "send_photo", lambda *a, **k: True)
     monkeypatch.setattr(daemon.monitor.enrich, "groq_describe", lambda *a, **k: "a person")

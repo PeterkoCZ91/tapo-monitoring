@@ -5,7 +5,7 @@ import time
 import pytest
 
 from tapo_monitor import config as cfg
-from tapo_monitor import daemon
+from tapo_monitor import daemon, motion, panlimit, tracking
 from tests._daemon_helpers import (  # noqa: F401
     _cam,
     _fresh_recall_state,
@@ -25,11 +25,11 @@ def _raw_cam_dict():
 
 
 def _patch_panlimit(monkeypatch, pan_x, gotos):
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
-    monkeypatch.setattr(daemon.panlimit, "read_preset_bounds",
+    monkeypatch.setattr(panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
+    monkeypatch.setattr(panlimit, "read_preset_bounds",
                         lambda ptz, tok: (0.39, "1", 0.61, "3"))
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", lambda ptz, tok: pan_x)
-    monkeypatch.setattr(daemon.panlimit, "goto_preset",
+    monkeypatch.setattr(panlimit, "read_pan_x", lambda ptz, tok: pan_x)
+    monkeypatch.setattr(panlimit, "goto_preset",
                         lambda ptz, tok, target: gotos.append(target))
 
 
@@ -59,20 +59,20 @@ def _tilt_cam_dict(**pan_limit):
 
 
 def _patch_tilt(monkeypatch, pan_x, tilt_y, gotos, reads=None):
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
-    monkeypatch.setattr(daemon.panlimit, "read_preset_bounds",
+    monkeypatch.setattr(panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
+    monkeypatch.setattr(panlimit, "read_preset_bounds",
                         lambda ptz, tok: (0.39, "1", 0.61, "3"))
-    monkeypatch.setattr(daemon.panlimit, "read_preset_tilt_bounds",
+    monkeypatch.setattr(panlimit, "read_preset_tilt_bounds",
                         lambda ptz, tok, low, high: (-1.0, "1", -0.87, "4"))
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", lambda ptz, tok: pan_x)
+    monkeypatch.setattr(panlimit, "read_pan_x", lambda ptz, tok: pan_x)
 
     def _tilt(ptz, tok):
         if reads is not None:
             reads.append("tilt")
         return tilt_y
 
-    monkeypatch.setattr(daemon.panlimit, "read_tilt_y", _tilt)
-    monkeypatch.setattr(daemon.panlimit, "goto_preset",
+    monkeypatch.setattr(panlimit, "read_tilt_y", _tilt)
+    monkeypatch.setattr(panlimit, "goto_preset",
                         lambda ptz, tok, target: gotos.append(target))
 
 
@@ -117,12 +117,12 @@ def test_pan_guard_never_reads_tilt_when_tilt_is_off(monkeypatch):
 def test_pan_guard_throttles_by_poll_interval(monkeypatch):
     app = cfg.load_config_from_dict({"cameras": [_raw_cam_dict()]})
     calls = []
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
-    monkeypatch.setattr(daemon.panlimit, "read_preset_bounds",
+    monkeypatch.setattr(panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
+    monkeypatch.setattr(panlimit, "read_preset_bounds",
                         lambda ptz, tok: (0.39, "1", 0.61, "3"))
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x",
+    monkeypatch.setattr(panlimit, "read_pan_x",
                         lambda ptz, tok: calls.append(1) or 0.58)
-    monkeypatch.setattr(daemon.panlimit, "goto_preset", lambda *a: None)
+    monkeypatch.setattr(panlimit, "goto_preset", lambda *a: None)
     state = daemon.MonitorState()
     daemon._pan_guard_pass(app, {}, state, now=100, secrets={}, night=True)
     daemon._pan_guard_pass(app, {}, state, now=103, secrets={}, night=True)  # within 6s
@@ -132,7 +132,7 @@ def test_pan_guard_throttles_by_poll_interval(monkeypatch):
 
 def test_pan_guard_disabled_does_nothing(monkeypatch):
     app = cfg.load_config_from_dict({"cameras": [{"name": "c", "host": "203.0.113.10"}]})
-    monkeypatch.setattr(daemon.panlimit, "build_ptz",
+    monkeypatch.setattr(panlimit, "build_ptz",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not build")))
     daemon._pan_guard_pass(app, {}, daemon.MonitorState(), now=1, secrets={}, night=True)
 
@@ -170,11 +170,11 @@ def test_pan_guard_recall_archives_evidence_before_moving(monkeypatch, tmp_path)
         return str(frame)
 
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", fake_capture)
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
-    monkeypatch.setattr(daemon.panlimit, "read_preset_bounds",
+    monkeypatch.setattr(panlimit, "build_ptz", lambda *a, **k: ("PTZ", "tok"))
+    monkeypatch.setattr(panlimit, "read_preset_bounds",
                         lambda ptz, tok: (0.39, "1", 0.61, "3"))
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", lambda ptz, tok: 0.63)
-    monkeypatch.setattr(daemon.panlimit, "goto_preset",
+    monkeypatch.setattr(panlimit, "read_pan_x", lambda ptz, tok: 0.63)
+    monkeypatch.setattr(panlimit, "goto_preset",
                         lambda ptz, tok, target: calls.append(target))
 
     daemon._pan_guard_pass(app, {}, daemon.MonitorState(), now=100, secrets={}, night=True)
@@ -341,7 +341,7 @@ def test_pan_guard_default_grabs_the_frame_before_the_recall(monkeypatch, tmp_pa
     calls, clock, sent_at = [], [0.0], []
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", _slow_capture(tmp_path, calls, clock))
     _patch_panlimit(monkeypatch, pan_x=0.63, gotos=[])
-    monkeypatch.setattr(daemon.panlimit, "goto_preset", _clocked_gotos(calls, clock, sent_at))
+    monkeypatch.setattr(panlimit, "goto_preset", _clocked_gotos(calls, clock, sent_at))
     daemon._pan_guard_pass(app, {}, daemon.MonitorState(), now=100, secrets={}, night=True)
     assert calls == ["grab", "3"]
     assert sent_at == [3.0]                   # the recall waited for the grab
@@ -357,9 +357,9 @@ def test_pan_guard_recall_first_sends_goto_preset_without_any_grab(monkeypatch, 
     calls, clock, sent_at = [], [0.0], []
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", _slow_capture(tmp_path, calls, clock))
     _patch_panlimit(monkeypatch, pan_x=0.63, gotos=[])
-    monkeypatch.setattr(daemon.panlimit, "read_preset_tilt_bounds",
+    monkeypatch.setattr(panlimit, "read_preset_tilt_bounds",
                         lambda ptz, tok, low, high: (-1.0, "1", -0.87, "4"))
-    monkeypatch.setattr(daemon.panlimit, "goto_preset", _clocked_gotos(calls, clock, sent_at))
+    monkeypatch.setattr(panlimit, "goto_preset", _clocked_gotos(calls, clock, sent_at))
     state = daemon.MonitorState()
     daemon._pan_guard_pass(app, {}, state, now=100, secrets={}, night=True)
     assert calls == ["3"]
@@ -381,12 +381,12 @@ def test_pan_guard_recall_first_keeps_the_parked_lens_refusal(monkeypatch, tmp_p
         calls.append(target)
         raise RuntimeError("-64324 Privacy mode is ON")
 
-    monkeypatch.setattr(daemon.panlimit, "goto_preset", refused)
-    monkeypatch.setattr(daemon.panlimit, "is_motor_refusal", lambda e: True)
+    monkeypatch.setattr(panlimit, "goto_preset", refused)
+    monkeypatch.setattr(panlimit, "is_motor_refusal", lambda e: True)
     state = daemon.MonitorState()
     daemon._pan_guard_pass(app, {}, state, now=100, secrets={}, night=True)
     assert calls == ["3"]
-    assert state.pan_guard["camera-a"]["refused"] == daemon.motion.PRIVACY
+    assert state.pan_guard["camera-a"]["refused"] == motion.PRIVACY
     assert "ptz" in state.pan_guard["camera-a"]
     assert "camera-a" not in state.pan_limit_recall_at
 
@@ -395,7 +395,7 @@ def test_pan_guard_stop_mode_ignores_recall_evidence(monkeypatch, tmp_path):
     app = _recall_order_app(monkeypatch, tmp_path, recall_evidence=False, mode="stop",
                             right_preset="3")
     assert app.cameras[0].pan_limit.recall_evidence is False
-    monkeypatch.setattr(daemon.panlimit, "build_ptz",
+    monkeypatch.setattr(panlimit, "build_ptz",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("no recall pass")))
     daemon._pan_guard_pass(app, {}, daemon.MonitorState(), now=100, secrets={}, night=True)
 
@@ -407,7 +407,7 @@ def test_pan_guard_budget_survives_a_thread_that_cannot_start(monkeypatch, tmp_p
     def no_thread(self):
         raise RuntimeError("can't start new thread")
 
-    monkeypatch.setattr(daemon.threading.Thread, "start", no_thread)
+    monkeypatch.setattr(threading.Thread, "start", no_thread)
     _patch_panlimit(monkeypatch, pan_x=0.63, gotos=gotos)
     daemon._pan_guard_pass(app, {}, daemon.MonitorState(), now=100, secrets={}, night=True)
     assert gotos == ["3"]
@@ -460,7 +460,7 @@ def test_pan_guard_grace_restarts_when_the_lens_comes_back(monkeypatch):
     positions = iter([0.63, 0.58, 0.63, 0.63])
     gotos = []
     app, state = _held_guard(monkeypatch, 0.63, gotos)
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", lambda ptz, tok: next(positions))
+    monkeypatch.setattr(panlimit, "read_pan_x", lambda ptz, tok: next(positions))
     for now in (100, 107, 114, 121):
         daemon._pan_guard_pass(app, {}, state, now=now, secrets={}, night=True)
     assert gotos == []                           # out since 114 only: 7 s < 20 s
@@ -477,7 +477,7 @@ def test_pan_guard_grace_restarts_after_an_onvif_failure(monkeypatch):
 
     gotos = []
     app, state = _held_guard(monkeypatch, 0.63, gotos)
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", read)
+    monkeypatch.setattr(panlimit, "read_pan_x", read)
     for now in (100, 107, 114, 121):
         daemon._pan_guard_pass(app, {}, state, now=now, secrets={}, night=True)
     assert gotos == []                           # out since 114 again: 7 s < 20 s
@@ -509,7 +509,7 @@ def test_pan_guard_leaves_a_parked_lens_alone(monkeypatch):
     # Privacy mode refuses every motor call; the guard re-sent its recall every
     # poll. It now does not even open ONVIF while the twin reads privacy as on.
     app = cfg.load_config_from_dict({"cameras": [_raw_cam_dict()]})
-    monkeypatch.setattr(daemon.panlimit, "build_ptz",
+    monkeypatch.setattr(panlimit, "build_ptz",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ONVIF")))
     state = daemon.MonitorState()
     state.twin_fleet = {"camera-a": {"actual": {"privacy.enabled": True}}}
@@ -531,8 +531,8 @@ def test_scheduled_recall_refusals_are_counted(monkeypatch):
 
     plan = daemon.CameraPlan(autotrack_on=True, rain_parked=False, motion_sensitivity=50,
                              smarttrack=(), preset="1")
-    monkeypatch.setattr(daemon.tracking, "apply_smarttrack", lambda *a, **k: None)
-    monkeypatch.setattr(daemon.tracking, "ensure_autotrack", lambda *a, **k: True)
+    monkeypatch.setattr(tracking, "apply_smarttrack", lambda *a, **k: None)
+    monkeypatch.setattr(tracking, "ensure_autotrack", lambda *a, **k: True)
     counters = {}
     cam = Cam()
     daemon.apply_plan(cam, plan, camera="a", hold=True, motion_refusals=counters)

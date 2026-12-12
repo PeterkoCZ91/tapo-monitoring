@@ -5,8 +5,9 @@ from types import SimpleNamespace as NS
 import pytest
 from requests.exceptions import ConnectTimeout
 
-from tapo_monitor import camera, config, daemon, stopcontrol
+from tapo_monitor import camera, config, daemon, panlimit, stopcontrol
 from tapo_monitor.stopguard import GuardSnapshot
+from tests._daemon_helpers import patch_daemon
 
 
 def app_config(**pan_overrides):
@@ -213,7 +214,7 @@ def test_run_once_connected_session_obeys_latched_guard(monkeypatch):
         applied.append(plan)
         cam.setAutoTrackTarget(plan.autotrack_on)
         return True
-    monkeypatch.setattr(daemon, "apply_plan", apply)
+    patch_daemon(monkeypatch, "apply_plan", apply)
     plans = daemon.run_once(app, now=1000, is_night=lambda: True,
                             is_raining=lambda *args, **kwargs: False,
                             connect=daemon._connect_camera(clients, state, now=1000))
@@ -228,7 +229,7 @@ def test_run_once_connected_session_obeys_latched_guard(monkeypatch):
 def test_legacy_pan_recall_pass_skips_stop_mode(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("legacy recall guard must not control a stop-mode camera")
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", forbidden)
+    monkeypatch.setattr(panlimit, "build_ptz", forbidden)
     state = daemon.MonitorState()
     daemon._pan_guard_pass(app_config(), {}, state, now=1000, secrets={})
     assert not state.pan_guard

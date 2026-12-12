@@ -9,6 +9,7 @@ import pytest
 
 from tapo_monitor import config as cfg_mod
 from tapo_monitor import daemon, notify, scorer, snapshot
+from tests._daemon_helpers import patch_daemon
 
 from .test_c545d import PERSON, _Cam, _frame, c545d_camera
 
@@ -198,7 +199,7 @@ def _run(monkeypatch, tmp_path, *, album=True, album_ok=True, counts=(1, 2)):
     grabs = {"stream2": _frame(tmp_path, "wide.jpg"), "stream7": _frame(tmp_path, "pt.jpg")}
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
                         lambda url, **kw: grabs[url.rsplit("/", 1)[-1]])
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
     table = {"wide.jpg": _score(0.9, counts[0]), "pt.jpg": _score(0.8, counts[1])}
 
     def score_for(_cfg):
@@ -207,7 +208,7 @@ def _run(monkeypatch, tmp_path, *, album=True, album_ok=True, counts=(1, 2)):
         score.boxes = {}
         return score
 
-    monkeypatch.setattr(daemon, "score_for", score_for)
+    patch_daemon(monkeypatch, "score_for", score_for)
     photos, albums = [], []
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda token, chat, image, caption, *a, **k: photos.append(

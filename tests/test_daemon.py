@@ -28,6 +28,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _vehicle_app,
     _vehicle_scores,
     _vehicle_sd,
+    patch_daemon,
 )
 
 
@@ -892,7 +893,7 @@ def _run_loiter_ticks(monkeypatch, scores, *, sent=True, zone=None, **app_kw):
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw:
                         {"person": next(seq), "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     app = _loiter_app(**app_kw)
     state = daemon.MonitorState()
     secrets = {"telegram_token": "t", "telegram_chat": "c", "groq_key": "k", "face_names": {}}

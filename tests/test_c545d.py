@@ -16,6 +16,7 @@ import pytest
 
 from tapo_monitor import capabilities, daemon, detection, monitor, motion, sampler, scorer, twin
 from tapo_monitor import config as cfg_mod
+from tests._daemon_helpers import patch_daemon
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "c545d.json").read_text())
 EVENTS = FIXTURE["events"]
@@ -463,7 +464,7 @@ def _run_pick_pass(monkeypatch, tmp_path, event, **camera):
         return score
 
     sent, grabs = [], []
-    monkeypatch.setattr(daemon, "score_for", score_for)
+    patch_daemon(monkeypatch, "score_for", score_for)
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda token, chat, image, *a, **k: sent.append(
                             os.path.basename(image)) or True)
@@ -523,7 +524,7 @@ def test_stream_lens_maps_the_c545d_paths_and_nothing_else():
 def test_default_snapshot_tags_the_lens_of_a_dual_lens_stream(monkeypatch, tmp_path):
     frame = _frame(tmp_path, "grab.jpg")
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", lambda url, **kw: frame)
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
     cam = cfg_mod.load_camera_config(c545d_camera(rtsp_stream="stream2"))
     single = cfg_mod.load_camera_config({"name": "c", "host": "192.0.2.21"})
 
@@ -541,7 +542,7 @@ def test_live_caption_names_the_picked_lens_and_the_people_in_it(monkeypatch, tm
     grabs = {"stream2": _frame(tmp_path, "wide.jpg"), "stream7": _frame(tmp_path, "pt.jpg")}
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
                         lambda url, **kw: grabs[url.rsplit("/", 1)[-1]])
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda _c: ("u", "p"))
 
     def score_for(_cfg):
         def score(image):
@@ -552,7 +553,7 @@ def test_live_caption_names_the_picked_lens_and_the_people_in_it(monkeypatch, tm
         return score
 
     captions = []
-    monkeypatch.setattr(daemon, "score_for", score_for)
+    patch_daemon(monkeypatch, "score_for", score_for)
     monkeypatch.setattr(daemon.notify, "send_photo",
                         lambda token, chat, image, caption, *a, **k: captions.append(
                             (os.path.basename(image), caption)) or True)

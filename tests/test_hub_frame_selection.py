@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tapo_monitor import daemon
+from tapo_monitor import daemon, hubclient
+from tests._daemon_helpers import patch_daemon
 from tests.test_daemon import _clip, _FakeHub, _frames, _hub_app, _hub_for, _hub_secrets
 
 
@@ -42,11 +43,11 @@ def test_hub_selects_subject_before_sharpness(monkeypatch, tmp_path, scores, blu
         sent.append(int(Path(image).read_text()))
         return True
 
-    monkeypatch.setattr(daemon, "resolve_hub_credentials", lambda cfg: ("user", "password"))
-    monkeypatch.setattr(daemon.hubclient, "download_clip", download)
+    patch_daemon(monkeypatch, "resolve_hub_credentials", lambda cfg: ("user", "password"))
+    monkeypatch.setattr(hubclient, "download_clip", download)
     monkeypatch.setattr(daemon.snapshot, "frame_from_clip", extract)
     monkeypatch.setattr(daemon.recclip, "blur_score", lambda f: blurs[int(Path(f).read_text())])
-    monkeypatch.setattr(daemon, "send_alert_photo", send)
+    patch_daemon(monkeypatch, "send_alert_photo", send)
     live = _frames(tmp_path)
     daemon.run_hubpoll_pass(
         app, {}, state, now=1200, secrets=_hub_secrets(), hub_for=_hub_for(hub),

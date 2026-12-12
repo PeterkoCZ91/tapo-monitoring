@@ -9,6 +9,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _cam,
     _fresh_recall_state,
     _nightvision_fakecam,
+    patch_daemon,
 )
 
 
@@ -1198,7 +1199,7 @@ def test_run_once_passes_the_repair_sink_through_to_apply_plan(monkeypatch):
             repair_failures["smarttrack"] = repair_failures.get("smarttrack", 0) + 1
         return True
 
-    monkeypatch.setattr(daemon, "apply_plan", fake_apply_plan)
+    patch_daemon(monkeypatch, "apply_plan", fake_apply_plan)
     app = cfg.load_config_from_dict({"cameras": [{"name": "a", "host": "203.0.113.10"}]})
     sink = {}
     daemon.run_once(app, now=1000, connect=lambda cfg_: (object(), None),
@@ -1214,7 +1215,7 @@ def test_run_once_logs_when_auto_track_is_not_confirmed(monkeypatch, caplog):
     # tick produced no log line at all, which is the same silent failure the preset recall
     # had before 0d988f4: the camera answers every other control call happily while the
     # one setting that matters at night never takes.
-    monkeypatch.setattr(daemon, "apply_plan", lambda *a, **k: False)
+    patch_daemon(monkeypatch, "apply_plan", lambda *a, **k: False)
     app = cfg.load_config_from_dict({"cameras": [
         {"name": "front", "host": "203.0.113.10", "role": "tracking"}]})
 
@@ -1229,7 +1230,7 @@ def test_run_once_logs_when_auto_track_is_not_confirmed(monkeypatch, caplog):
 
 def test_run_once_stays_quiet_when_auto_track_is_confirmed(monkeypatch, caplog):
     # The warning is only worth anything if the healthy path is silent.
-    monkeypatch.setattr(daemon, "apply_plan", lambda *a, **k: True)
+    patch_daemon(monkeypatch, "apply_plan", lambda *a, **k: True)
     app = cfg.load_config_from_dict({"cameras": [
         {"name": "front", "host": "203.0.113.10", "role": "tracking"}]})
 

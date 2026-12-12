@@ -12,6 +12,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _run_pending,
     _run_sampler,
     _sampler_app,
+    patch_daemon,
 )
 
 
@@ -31,7 +32,7 @@ def test_sampler_notes_the_light_when_enabled(monkeypatch):
     monkeypatch.setattr(daemon.enrich, "groq_describe", lambda *a, **k: "Person")
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw: {"person": 0.9, "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
 
     class Cam:
         def getWhitelampStatus(self):
@@ -65,9 +66,9 @@ def _sd_then_sampler(monkeypatch, *, sd_score, sampler_start=1000, sd_start=1000
     job = daemon._SdJob(entry=entry, cfg=camera, out_dir="/nonexistent", span=36,
                         offset=0, full_span=36, scored=True)
     pick = daemon._SdPick(frames=["/card.jpg"], image="/card.jpg", score=sd_score)
-    monkeypatch.setattr(daemon, "send_alert_photo",
+    patch_daemon(monkeypatch, "send_alert_photo",
                         lambda *a, **k: sent.append(k["send_path"]) or True)
-    monkeypatch.setattr(daemon, "_caption_describe", lambda *a, **k: "")
+    patch_daemon(monkeypatch, "_caption_describe", lambda *a, **k: "")
     daemon._finish_sd_followup(app, {}, state, job, pick, None, now=1100.0,
                                secrets={"groq_key": "", "face_names": {}},
                                snapshot_for=None, time_str=lambda _e: "T", night=True)
@@ -75,7 +76,7 @@ def _sd_then_sampler(monkeypatch, *, sd_score, sampler_start=1000, sd_start=1000
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw:
                         {"person": 0.9, "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     daemon.process_sampler(app, {"a": object()}, state, now=1250,
                            secrets={"groq_key": "", "face_names": {}},
                            snapshot_for=lambda c: (lambda cam, ev: "/tmp/f.jpg"),
@@ -589,7 +590,7 @@ def test_sampler_grabs_without_a_control_client(monkeypatch):
     monkeypatch.setattr(daemon.enrich, "groq_describe", lambda *a, **k: "Person")
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw: {"person": 0.9, "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     secrets = {"groq_key": "k", "telegram_token": "t", "telegram_chat": "c", "face_names": {}}
     daemon.process_sampler(app, {}, state, now=1035, secrets=secrets,
                            snapshot_for=lambda c: (lambda cam, ev: "/tmp/f.jpg"),

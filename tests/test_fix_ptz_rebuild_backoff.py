@@ -4,10 +4,12 @@ Each ``panlimit.build_ptz`` parses the WSDL/XSD into ~2.8 MB of cyclic garbage. 
 on every 6 s pan-guard poll while a camera was offline, it took a Pi to OOM in an hour.
 """
 
+import gc
+
 import pytest
 
 from tapo_monitor import config as cfg
-from tapo_monitor import daemon, stopcontrol
+from tapo_monitor import daemon, panlimit, stopcontrol
 from tests.test_stopcontrol import FakeGuard, FakePTZ, NativeClient, app_config
 
 
@@ -21,7 +23,7 @@ def _app():
 @pytest.fixture
 def collected(monkeypatch):
     calls = []
-    monkeypatch.setattr(daemon.gc, "collect", lambda *a: calls.append(1) or 0)
+    monkeypatch.setattr(gc, "collect", lambda *a: calls.append(1) or 0)
     monkeypatch.setattr(stopcontrol.gc, "collect", lambda *a: calls.append(1) or 0)
     return calls
 
@@ -33,10 +35,10 @@ def _patch(monkeypatch, builds, *, fail=True):
             raise ConnectionError("offline")
         return "PTZ", "tok"
 
-    monkeypatch.setattr(daemon.panlimit, "build_ptz", build)
-    monkeypatch.setattr(daemon.panlimit, "read_preset_bounds", lambda p, t: (0.39, "1", 0.61, "3"))
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", lambda p, t: 0.5)
-    monkeypatch.setattr(daemon.panlimit, "goto_preset", lambda *a: None)
+    monkeypatch.setattr(panlimit, "build_ptz", build)
+    monkeypatch.setattr(panlimit, "read_preset_bounds", lambda p, t: (0.39, "1", 0.61, "3"))
+    monkeypatch.setattr(panlimit, "read_pan_x", lambda p, t: 0.5)
+    monkeypatch.setattr(panlimit, "goto_preset", lambda *a: None)
 
 
 def _poll_for(app, state, seconds, step=6):
@@ -85,7 +87,7 @@ def test_failure_of_a_cached_client_does_not_force_collection(monkeypatch, colle
     def broken(*a):
         raise TimeoutError("read")
 
-    monkeypatch.setattr(daemon.panlimit, "read_pan_x", broken)
+    monkeypatch.setattr(panlimit, "read_pan_x", broken)
     daemon._pan_guard_pass(app, {}, state, now=1006, secrets={}, night=True)
     assert collected == []
     assert "ptz" not in state.pan_guard["camera-a"]

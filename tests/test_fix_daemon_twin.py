@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import threading
 import types
 from pathlib import Path
@@ -244,7 +245,7 @@ def test_reduced_failure_removes_partial_and_no_literal_tmp(monkeypatch, tmp_pat
     src = tmp_path / "native.jpg"
     src.write_bytes(b"jpeg")
     monkeypatch.setattr(daemon.snapshot, "image_width", lambda p: 3840)
-    monkeypatch.setattr(daemon.tempfile, "tempdir", str(tmp_path / "scratch"))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "scratch"))
     (tmp_path / "scratch").mkdir()
 
     def broken(s, o):

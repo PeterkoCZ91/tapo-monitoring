@@ -7,6 +7,7 @@ import pytest
 
 from tapo_monitor import camera
 from tapo_monitor.handoff import HandoffManager
+from tests._daemon_helpers import patch_daemon
 
 
 class _Code(Exception):
@@ -124,7 +125,7 @@ def test_constructor_suspension_extends_connect_backoff(monkeypatch):
     monkeypatch.setattr(
         camera, "connect",
         lambda f: (None, Exception("Temporary Suspension: Try again in 900 seconds")))
-    monkeypatch.setattr(daemon, "resolve_camera_credentials",
+    patch_daemon(monkeypatch, "resolve_camera_credentials",
                         lambda c: ("u", "p", None))
     state = daemon.MonitorState()
     client, err = daemon._connect_camera({}, state, now=100)(cam)

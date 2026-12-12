@@ -6,8 +6,9 @@ from datetime import datetime
 
 import pytest
 
-from tapo_monitor import cli, daemon, ledger, replay
+from tapo_monitor import cli, ledger, replay
 from tapo_monitor import config as cfg
+from tests._daemon_helpers import patch_daemon
 
 T0 = 1_790_000_000.0  # arbitrary fixed epoch
 
@@ -118,7 +119,7 @@ def test_unknown_camera_and_disabled_source_are_reported_not_dropped():
 def test_replay_goes_through_the_daemon_gate_functions(monkeypatch):
     # The whole point is running production code, not a copy: patching the daemon's
     # mute gate must change what replay reports.
-    monkeypatch.setattr(daemon, "camera_muted", lambda cfg, night, now: True)
+    patch_daemon(monkeypatch, "camera_muted", lambda cfg, night, now: True)
     app = _app(_cam("front"))
     decisions = replay.replay(app, [_ev("front", "person", T0)], is_night=_night(True))
     assert decisions[0].outcome == "suppressed"

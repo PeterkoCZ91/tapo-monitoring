@@ -24,6 +24,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _run_pending,
     _run_sampler,
     _sampler_app,
+    patch_daemon,
 )
 
 
@@ -288,7 +289,7 @@ def test_corroborated_motion_sends_on_the_next_sampler_frame(monkeypatch):
     monkeypatch.setattr(mon.enrich, "groq_describe", lambda *a, **k: "x")
     monkeypatch.setattr(daemon.scorer, "score_image",
                         lambda url, img, timeout=10, tiles=1, **kw: {"person": 0.4, "animal": 0.0})
-    monkeypatch.setattr(daemon, "_safe_unlink", lambda p: None)
+    patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     app = _corroboration_app(motion_send=0.6)
     state = daemon.MonitorState()
     secrets = {"telegram_token": "t", "telegram_chat": "c", "groq_key": "k", "face_names": {}}
@@ -696,7 +697,7 @@ def test_alert_gate_motion_does_not_block_person():
 def _capture_incidents(monkeypatch):
     """Record the incident and the path name each delivery path hands to send_alert_photo."""
     incidents = []
-    monkeypatch.setattr(daemon, "send_alert_photo",
+    patch_daemon(monkeypatch, "send_alert_photo",
                         lambda cfg_, secrets, image, caption, **k:
                         incidents.append((k.get("incident"), k.get("send_path"))) or True)
     return incidents

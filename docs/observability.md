@@ -438,7 +438,7 @@ The architecture is split deliberately so later work does not require camera har
 - `drift.py`: pure desired/actual comparison and layered-health aggregation;
 - `twin.py`: desired-state mapping and atomic latest-state persistence;
 - `ledger.py`: SQLite observations, decisions, retention and correlation;
-- `daemon.py`: opt-in scheduling using already-connected clients;
+- `daemon.py` and `daemon_*.py`: opt-in scheduling using already-connected clients;
 - `statusd.py`: the opt-in JSON status endpoint over already-held state;
 - `cli.py`: offline/operator and external-worker interfaces.
 

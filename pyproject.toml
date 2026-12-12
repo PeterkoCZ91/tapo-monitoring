@@ -85,6 +85,12 @@ max-complexity = 25
 # private slim plan); new code must stay under it, shrink the file's entry when splitting.
 "tapo_monitor/config.py" = ["C901"]
 "tapo_monitor/daemon.py" = ["C901"]
+"tapo_monitor/daemon_alert.py" = ["C901"]
+"tapo_monitor/daemon_plan.py" = ["C901"]
+"tapo_monitor/daemon_connect.py" = ["C901"]
+"tapo_monitor/daemon_panguard.py" = ["C901"]
+"tapo_monitor/daemon_sd.py" = ["C901"]
+"tapo_monitor/daemon_sampler.py" = ["C901"]
 "tapo_monitor/labeling.py" = ["C901"]
 "tapo_monitor/monitor.py" = ["C901"]
 "tapo_monitor/outbox.py" = ["C901"]

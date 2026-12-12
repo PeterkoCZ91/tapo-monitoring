@@ -3,6 +3,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _app_with_stall_threshold,
     _cam,
     _fresh_recall_state,
+    patch_daemon,
 )
 from tests.conftest import FakeResponse as _Resp
 
@@ -68,7 +69,7 @@ def test_send_alert_photo_archives_uncropped_scene(monkeypatch, tmp_path):
     full.write_bytes(b"\xff\xd8WHOLE-SCENE")
     crop = tmp_path / "crop.jpg"
     crop.write_bytes(b"\xff\xd8ZOOM")
-    monkeypatch.setattr(daemon, "crop_for_subject", lambda *a, **k: str(crop))
+    patch_daemon(monkeypatch, "crop_for_subject", lambda *a, **k: str(crop))
     posted = []
     monkeypatch.setattr(notify.urllib.request, "urlopen",
                         lambda req, timeout=None: (posted.append(req.data), _Resp(b'{"ok":true}'))[1])
@@ -97,10 +98,10 @@ def _crop_send_setup(monkeypatch, tmp_path, crop_width, crop_min_px=400):
     crop = tmp_path / "crop.jpg"
     crop.write_bytes(b"\xff\xd8ZOOM")
     calls = []
-    monkeypatch.setattr(daemon, "crop_for_subject",
+    patch_daemon(monkeypatch, "crop_for_subject",
                         lambda *a, **k: (calls.append(1), str(crop))[1])
     monkeypatch.setattr(daemon.snapshot, "image_width", lambda p: crop_width)
-    monkeypatch.setattr(daemon, "_reduced", lambda *a, **k: None)
+    patch_daemon(monkeypatch, "_reduced", lambda *a, **k: None)
     posted = []
     monkeypatch.setattr(notify.urllib.request, "urlopen",
                         lambda req, timeout=None: (posted.append(req.data), _Resp(b'{"ok":true}'))[1])
@@ -203,8 +204,8 @@ def test_default_snapshot_returns_delivery_frame_carrying_its_native_twin(monkey
     scene.write_bytes(b"1280")
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp", lambda url, **kw: str(native))
     monkeypatch.setattr(daemon.snapshot, "image_size", lambda p: (3840, 2160))
-    monkeypatch.setattr(daemon, "_reduced", lambda src, out_dir, run=None, width=None: str(scene))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "_reduced", lambda src, out_dir, run=None, width=None: str(scene))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     out = daemon._default_snapshot(_cam(crop_to_subject=True, crop_from_native=True))(None, None)
 
@@ -273,8 +274,8 @@ def test_send_alert_photo_crops_from_the_native_twin(monkeypatch, tmp_path):
         crop.write_bytes(b"\xff\xd8CROP")
         return str(crop)
 
-    monkeypatch.setattr(daemon, "crop_for_subject", fake_crop)
-    monkeypatch.setattr(daemon, "_reduced", lambda *a, **k: None)   # crop already narrow
+    patch_daemon(monkeypatch, "crop_for_subject", fake_crop)
+    patch_daemon(monkeypatch, "_reduced", lambda *a, **k: None)   # crop already narrow
     posted = []
     monkeypatch.setattr(notify.urllib.request, "urlopen",
                         lambda req, timeout=None: (posted.append(req.data), _Resp(b'{"ok":true}'))[1])
@@ -299,9 +300,9 @@ def _crop_archive_case(monkeypatch, tmp_path, ffmpeg):
     scene.write_bytes(b"\xff\xd8SCENE")
     crop = tmp_path / "crop.jpg"
     crop.write_bytes(b"\xff\xd8CROP")
-    monkeypatch.setattr(daemon, "crop_for_subject", lambda *a, **k: str(crop))
-    monkeypatch.setattr(daemon, "_reduced", lambda *a, **k: None)
-    monkeypatch.setattr(daemon, "_run_ffmpeg", ffmpeg)
+    patch_daemon(monkeypatch, "crop_for_subject", lambda *a, **k: str(crop))
+    patch_daemon(monkeypatch, "_reduced", lambda *a, **k: None)
+    patch_daemon(monkeypatch, "_run_ffmpeg", ffmpeg)
     monkeypatch.setattr(notify.urllib.request, "urlopen",
                         lambda req, timeout=None: _Resp(b'{"ok":true}'))
     archive = tmp_path / "sent"
@@ -340,7 +341,7 @@ def test_default_snapshot_keeps_native_resolution_for_crop_cameras(monkeypatch, 
     seen = {}
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
                         lambda url, **kw: seen.update(kw) or str(tmp_path / "f.jpg"))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     daemon._default_snapshot(_cam(crop_to_subject=True, crop_from_native=True))(None, None)
     assert seen["scale"] is False
@@ -352,7 +353,7 @@ def test_default_snapshot_scales_for_crop_camera_without_native_opt_in(monkeypat
     seen = {}
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
                         lambda url, **kw: seen.update(kw) or str(tmp_path / "f.jpg"))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     daemon._default_snapshot(_cam(crop_to_subject=True))(None, None)
     assert seen["scale"] is True
@@ -363,7 +364,7 @@ def test_default_snapshot_scales_when_not_cropping(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(daemon.snapshot, "capture_rtsp",
                         lambda url, **kw: seen.update(kw) or str(tmp_path / "f.jpg"))
-    monkeypatch.setattr(daemon, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
+    patch_daemon(monkeypatch, "resolve_rtsp_credentials", lambda cfg: ("u", "p"))
 
     daemon._default_snapshot(_cam())(None, None)
     assert seen["scale"] is True
@@ -426,7 +427,7 @@ def test_send_alert_photo_removes_the_crop_it_created(monkeypatch, tmp_path):
     full.write_bytes(b"\xff\xd8WHOLE")
     crop = tmp_path / "crop_123.jpg"
     crop.write_bytes(b"\xff\xd8ZOOM")
-    monkeypatch.setattr(daemon, "crop_for_subject", lambda *a, **k: str(crop))
+    patch_daemon(monkeypatch, "crop_for_subject", lambda *a, **k: str(crop))
     monkeypatch.setattr(notify.urllib.request, "urlopen",
                         lambda req, timeout=None: _Resp(b'{"ok":true}'))
     monkeypatch.delenv("TAPO_SENT_LOG_DIR", raising=False)
