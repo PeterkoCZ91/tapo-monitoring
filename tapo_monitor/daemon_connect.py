@@ -492,6 +492,85 @@ def _settle_rediscovered(cfg, state, move, client, now):
                 "another device; staying at %s", name, cfg.mac, found, old)
 
 
+def _note_network_state(cfg, state, reachable, now):
+    """Record the ping result and log reachability transitions."""
+    if state is None:
+        return
+    name = cfg.name
+    was_reachable = state.network_reachable.get(name)
+    state.network_reachable[name] = reachable
+    if reachable:
+        state.network_fails.pop(name, None)
+        if was_reachable is False:
+            log.info("network %s reachable again", name)
+    else:
+        fails = state.network_fails.get(name, 0) + 1
+        state.network_fails[name] = fails
+        if was_reachable is not False:
+            log.warning("network %s unreachable", name)
+    state.net_diag.network_event(name, camera.active_host(cfg), reachable=reachable,
+                                was_reachable=was_reachable,
+                                now=now if now is not None else _time.time())
+
+
+def _login_client(cfg, state, cam_clients):
+    """Reuse the cached stop-control client when it is healthy, else log in afresh."""
+    name = cfg.name
+    previous = cam_clients.get(name)
+    session = getattr(previous, "_tapo_session_guard", None)
+    reusable = (previous is not None and stopcontrol.enabled(cfg)
+                and getattr(previous, "_rotation_stop_host", None)
+                == camera.active_host(cfg)
+                and session is not None and not session.retired
+                and state is not None and state.events_reachable.get(name) is not False)
+    if reusable:
+        return previous, None
+    # Never open a second native session alongside a stale cached client.
+    if previous is not None:
+        camera.close_client(previous)
+        cam_clients.pop(name, None)
+    user, password, cloud = resolve_camera_credentials(cfg)
+    factory = camera.tapo_factory(camera.active_host(cfg), user, password, cloud)
+    return camera.connect(factory)
+
+
+def _note_connect_failure(state, name, err, now):
+    """Count a failed login and back the camera off until the next attempt."""
+    fails = state.connect_fails.get(name, 0) + 1
+    state.connect_fails[name] = fails
+    wait = max(backoff_seconds(fails),
+               camera.authentication_retry_after(err) or 0)
+    if now is not None:
+        state.connect_backoff_until[name] = now + wait
+    log.warning("connect %s failed (#%d): %s; backing off %ds", name, fails,
+                logsafe.describe(err), wait)
+
+
+def _attach_stop_control(cfg, state, cam_clients, client):
+    """Create or reuse the rotation stop controller and start it on this client."""
+    name = cfg.name
+    if state is not None and stopcontrol.enabled(cfg):
+        controller = state.stop_controls.get(name)
+        if controller is None:
+            controller = stopcontrol.StopControl(
+                cfg, lambda: cam_clients.get(name),
+                suspended=lambda: name in parked_lenses(state),
+                recall=lambda client, preset, _n=name: _recall_preset(client, preset, _n))
+            state.stop_controls[name] = controller
+        controller.attach(client)
+        client._rotation_stop_control = controller
+        try:
+            controller.start()
+        except Exception as exc:  # noqa: BLE001 - inhibit tracking until verified
+            if isinstance(exc, stopcontrol.StartBackoff):
+                log.debug("rotation stop %s: initialization deferred (%s)", name, exc)
+            else:
+                log.warning("rotation stop %s: initialization failed (%s)",
+                            name, type(exc).__name__)
+            if not controller.disable_tracking():
+                log.warning("rotation stop %s: tracking OFF unconfirmed", name)
+
+
 def _connect_camera(cam_clients, state=None, now=None):
     """Return a connect(cfg) that builds a pytapo client and caches it for the monitor pass.
 
@@ -579,21 +658,7 @@ def _connect_camera(cam_clients, state=None, now=None):
         elif reachable and state is not None and len(camera.candidate_hosts(cfg)) > 1:
             switched_from = _maybe_return_to_primary(cfg, state, cam_clients, now)
             returning = switched_from is not None
-        if state is not None:
-            was_reachable = state.network_reachable.get(name)
-            state.network_reachable[name] = reachable
-            if reachable:
-                state.network_fails.pop(name, None)
-                if was_reachable is False:
-                    log.info("network %s reachable again", name)
-            else:
-                fails = state.network_fails.get(name, 0) + 1
-                state.network_fails[name] = fails
-                if was_reachable is not False:
-                    log.warning("network %s unreachable", name)
-            state.net_diag.network_event(name, camera.active_host(cfg), reachable=reachable,
-                                        was_reachable=was_reachable,
-                                        now=now if now is not None else _time.time())
+        _note_network_state(cfg, state, reachable, now)
         if not reachable:
             previous = cam_clients.pop(name, None)
             if previous is not None:
@@ -610,25 +675,7 @@ def _connect_camera(cam_clients, state=None, now=None):
         if reolink.is_reolink(cfg):
             return _connect_reolink(cfg, cam_clients, state, now)
 
-        def login():
-            previous = cam_clients.get(name)
-            session = getattr(previous, "_tapo_session_guard", None)
-            reusable = (previous is not None and stopcontrol.enabled(cfg)
-                        and getattr(previous, "_rotation_stop_host", None)
-                        == camera.active_host(cfg)
-                        and session is not None and not session.retired
-                        and state is not None and state.events_reachable.get(name) is not False)
-            if reusable:
-                return previous, None
-            # Never open a second native session alongside a stale cached client.
-            if previous is not None:
-                camera.close_client(previous)
-                cam_clients.pop(name, None)
-            user, password, cloud = resolve_camera_credentials(cfg)
-            factory = camera.tapo_factory(camera.active_host(cfg), user, password, cloud)
-            return camera.connect(factory)
-
-        client, err = login()
+        client, err = _login_client(cfg, state, cam_clients)
         if client is not None:
             observe_client(client, name)
         if returning:
@@ -648,7 +695,7 @@ def _connect_camera(cam_clients, state=None, now=None):
                     _revert_return(cfg, state, switched_from, tried, now or 0, outcome)
                 log.warning("return to primary %s refused; staying on the working address",
                             name)
-                client, err = login()
+                client, err = _login_client(cfg, state, cam_clients)
                 if client is not None:
                     observe_client(client, name)
             switched_from = None
@@ -686,16 +733,8 @@ def _connect_camera(cam_clients, state=None, now=None):
             client = None
             err = camera.CameraAuthenticationBackoffError(
                 "camera authentication failed; retry deferred")
-        if state is not None:
-            if client is None and not auth_failed:
-                fails = state.connect_fails.get(name, 0) + 1
-                state.connect_fails[name] = fails
-                wait = max(backoff_seconds(fails),
-                           camera.authentication_retry_after(err) or 0)
-                if now is not None:
-                    state.connect_backoff_until[name] = now + wait
-                log.warning("connect %s failed (#%d): %s; backing off %ds", name, fails,
-                            logsafe.describe(err), wait)
+        if state is not None and client is None and not auth_failed:
+            _note_connect_failure(state, name, err, now)
         if client is not None:
             cam_clients[name] = client
             if state is not None:
@@ -706,26 +745,7 @@ def _connect_camera(cam_clients, state=None, now=None):
                 client._tapo_camera_name = name
             except (AttributeError, TypeError):
                 pass
-            if state is not None and stopcontrol.enabled(cfg):
-                controller = state.stop_controls.get(name)
-                if controller is None:
-                    controller = stopcontrol.StopControl(
-                        cfg, lambda: cam_clients.get(name),
-                        suspended=lambda: name in parked_lenses(state),
-                        recall=lambda client, preset, _n=name: _recall_preset(client, preset, _n))
-                    state.stop_controls[name] = controller
-                controller.attach(client)
-                client._rotation_stop_control = controller
-                try:
-                    controller.start()
-                except Exception as exc:  # noqa: BLE001 - inhibit tracking until verified
-                    if isinstance(exc, stopcontrol.StartBackoff):
-                        log.debug("rotation stop %s: initialization deferred (%s)", name, exc)
-                    else:
-                        log.warning("rotation stop %s: initialization failed (%s)",
-                                    name, type(exc).__name__)
-                    if not controller.disable_tracking():
-                        log.warning("rotation stop %s: tracking OFF unconfirmed", name)
+            _attach_stop_control(cfg, state, cam_clients, client)
         return client, err
 
     return connect

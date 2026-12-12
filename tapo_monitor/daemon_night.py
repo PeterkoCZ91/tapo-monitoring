@@ -20,6 +20,7 @@ SMART_NIGHT_VISION = "md_night_vision"
 
 IR_NIGHT_VISION = "inf_night_vision"
 
+
 def plan_night_vision_mode(cfg: CameraConfig, clock: datetime | None = None) -> str | None:
     """Pure: the firmware night-vision mode for a light_trigger in firmware mode.
 
@@ -34,6 +35,7 @@ def plan_night_vision_mode(cfg: CameraConfig, clock: datetime | None = None) -> 
     if lt.window is None or scheduling.in_clock_window(lt.window, clock):
         return SMART_NIGHT_VISION
     return IR_NIGHT_VISION
+
 
 def expected_night_vision_mode(cfg: CameraConfig, clock: datetime | None = None) -> str | None:
     """Pure: the night-vision mode the twin should find, or None for "no expectation".
@@ -52,6 +54,7 @@ def expected_night_vision_mode(cfg: CameraConfig, clock: datetime | None = None)
         return None
     return IR_NIGHT_VISION
 
+
 def effective_night(cfg: CameraConfig, astronomical_night: bool) -> bool:
     """Apply the camera's explicit schedule to the shared astronomical decision."""
     if cfg.schedule == "always_day":
@@ -60,7 +63,9 @@ def effective_night(cfg: CameraConfig, astronomical_night: bool) -> bool:
         return True
     return astronomical_night
 
+
 RECALL_REPEAT_SECONDS = 1800
+
 
 def recall_failure_repeat(state, key, message, now, repeat_after=RECALL_REPEAT_SECONDS):
     """``(should_log, suppressed)`` for one refused recall. Mutates ``state``. Pure-ish.
@@ -80,6 +85,7 @@ def recall_failure_repeat(state, key, message, now, repeat_after=RECALL_REPEAT_S
         return True, (previous["count"] if same else 0)
     previous["count"] += 1
     return False, previous["count"]
+
 
 def update_outage(state: MonitorState, name, ok, now, threshold):
     """Pure per-camera outage state transition.
@@ -127,11 +133,14 @@ def update_outage(state: MonitorState, name, ok, now, threshold):
         return "alert", state
     return None, state
 
+
 def _night_at(ts):
     """The astral night gate at a past moment (``scheduling.is_night`` for that time)."""
     return scheduling.is_night(datetime.fromtimestamp(ts).astimezone())
 
+
 FIRMWARE_CHANGE_WINDOW = 86400.0
+
 
 def _digest_firmware(observed, now):
     """The digest's firmware view of one twin entry, or None when nothing was read. Pure.

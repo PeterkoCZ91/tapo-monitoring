@@ -10,7 +10,6 @@ import json
 import math
 import os
 import shutil
-import tempfile
 from typing import TYPE_CHECKING
 
 from . import (
@@ -25,6 +24,7 @@ from . import (
     sentlog,
     snapshot,
 )
+from .atomicjson import write_json_atomic
 from .config import (
     AppConfig,
     CameraConfig,
@@ -214,29 +214,9 @@ def hub_inactivity_default_path(env=None, home=None):
 
 def save_hub_cursor(path, cursor, logger=None):
     """Atomically persist the per-camera hub cursor (mode 0600). Returns success."""
-    temp = None
-    try:
-        directory = os.path.dirname(os.path.abspath(path))
-        os.makedirs(directory, mode=0o700, exist_ok=True)
-        fd, temp = tempfile.mkstemp(prefix=".hubcursor-", dir=directory, text=True)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"version": 1, "cursor": cursor}, fh, sort_keys=True)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temp, path)
-        temp = None
-        return True
-    except (OSError, TypeError, ValueError) as exc:
-        if logger is not None:
-            logger.warning("hub cursor save failed: %s", exc)
-        return False
-    finally:
-        if temp is not None:
-            try:
-                os.unlink(temp)
-            except OSError:
-                pass
+    return write_json_atomic(path, lambda: {"version": 1, "cursor": cursor},
+                             prefix=".hubcursor-", logger=logger,
+                             failure="hub cursor save failed", sort_keys=True)
 
 
 def load_hub_cursor(path, now, logger=None, max_age=HUB_CURSOR_MAX_AGE):

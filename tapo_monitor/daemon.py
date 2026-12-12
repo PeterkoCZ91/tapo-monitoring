@@ -869,6 +869,239 @@ def lens_subjects_differ(first, second):
     return isinstance(a, int) and isinstance(b, int) and a != b
 
 
+def _queue_sd_followup(state, cfg, cooldown, now, event, etype, live_sent, keep_sampling=False):
+    """Queue a deferred SD/recording follow-up for ``event``; False when one is already pending."""
+    name = cfg.name
+    source = cfg.snapshot_source
+    key = "motion" if etype == "motion" else "confirmed"
+    first_span, full_span = sd_followup_spans(cfg, event, etype)
+    try:
+        start = float(event.get("start_time"))
+    except (TypeError, ValueError):
+        start = None
+    for pending in state.pending_sd:
+        if pending["camera"] != name:
+            continue
+        pending_key = "motion" if pending["etype"] == "motion" else "confirmed"
+        if pending_key != key:
+            continue
+        if key == "motion":
+            log.info("drop %s: SD follow-up already pending for %s", etype, name)
+            return False
+        try:
+            pending_start = float(pending["event"].get("start_time"))
+        except (TypeError, ValueError):
+            pending_start = None
+        if start is not None and pending_start is not None:
+            if abs(start - pending_start) < cooldown:
+                log.info("drop %s: duplicate SD follow-up already pending for %s", etype, name)
+                return False
+        elif pending["etype"] == etype:
+            log.info("drop %s: SD follow-up already pending for %s", etype, name)
+            return False
+    # A local recording is cheap to read twice, so it gets an early first look
+    # at the event's opening seconds. The SD card (a slow download behind
+    # pytapo's freshness guard) does so only when the camera opts in
+    # (sd_early_look): its look is shorter, from the aligned segment start.
+    if source == "recording":
+        early = recclip.early_span(first_span, cfg.recording_early_span)
+    elif cfg.sd_early_look:
+        early = sdclip.card_early_span(first_span, cfg.sd_early_span)
+    else:
+        early = None
+    entry = {
+        "camera": name,
+        "etype": etype,
+        "event": event,
+        "span": early or first_span,
+        "full_span": full_span,
+        # Window and due time follow the camera's own event seconds (end_time),
+        # bounded by the camera's hardware budget (sd_span_cap): a longer event
+        # needs a wider window AND a later fetch, or the window end is still
+        # inside pytapo's freshness guard and downloads empty.
+        "due_at": (event.get("start_time") or now)
+                  + (recclip.fresh_delay(early or first_span,
+                                              cfg.recording_ready_margin)
+                     if source == "recording"
+                     else sdclip.fresh_delay(early or first_span,
+                                             guard=cfg.sd_fresh_guard)),
+        "live_sent": live_sent,
+    }
+    if key == "confirmed":
+        # The live pass armed the cooldown for this defer just before queuing
+        # it; a later arming is a delivery (see _sd_within_cooldown).
+        entry["armed_at"] = state.last_alert.get((name, key))
+        if keep_sampling:
+            # sampler.keep_sampling_on_defer: the burst stays open; a person
+            # photo of it may pass the cooldown and then marks this entry
+            # (open_burst_entries, note_passage_delivered).
+            entry["keep_sampling"] = True
+    if early:
+        entry["rest_span"] = first_span     # read the remainder if the look is empty
+    state.pending_sd.append(entry)
+    return True
+
+
+def _live_on_alert(raw, armed, etype, event, score, threshold):
+    """Record whether the live photo showed a person, then forward to the gate's arming."""
+    armed["person_photo"] = photo_had_person(score, threshold)
+    raw(etype, event, score=score, threshold=threshold)
+
+
+def _open_burst(state, cfg, cooldown, event):
+    # The camera's switch, not only the entry's stamp: queued entries persist, and
+    # turning the switch off must end the exception at once.
+    if not keeps_sampling(cfg):
+        return False
+    start = _start_of(event)
+    return bool(open_burst_entries(state, cfg.name, start, start, cooldown))
+
+
+def _observe_latency(app, state, name, operation, seconds):
+    if not (app.reliability.enabled and app.reliability.latency_metrics):
+        return
+    bucket = state.latency.setdefault(name, {})
+    reliability.observe_latency(bucket, operation, seconds)
+
+
+def _timed_snapshot(observe_latency, raw, camera, event):
+    started = _time.monotonic()
+    try:
+        return raw(camera, event)
+    finally:
+        observe_latency("snapshot", _time.monotonic() - started)
+
+
+def _timed_score(observe_latency, raw, known, image):
+    if image in known:
+        return known.pop(image)
+    started = _time.monotonic()
+    try:
+        return raw(image) if raw is not None else None
+    finally:
+        observe_latency("scorer", _time.monotonic() - started)
+
+
+def _lens_pick_snapshot(observe_latency, first_fn, raw, cfg, pt, score, known, camera, event):
+    first = first_fn(camera, event)
+    if pt not in detection.event_channels(event):
+        return first
+    started = _time.monotonic()
+    try:
+        second = raw(camera, event)
+    finally:
+        observe_latency("snapshot", _time.monotonic() - started)
+    image, s = pick_lens_frame(cfg, first, second, score)
+    if image and s is not None:
+        known[image] = s
+    return image
+
+
+def _corroborate_motion(state, cfg, now, event, s):
+    g = sampler.ensure_group(state.groups, cfg.name, event, "motion", now, cfg.sampler)
+    if cfg.scorer.person_bit_skips_hold and sampler.is_pir_backed(event):
+        # Bit 5 is the camera's person class (alarm code 6): such events reach
+        # the person threshold about as often as AI-person ones (43-80 % vs
+        # 59-79 % on three cameras), and a replay of their journals found the
+        # hold only delaying or losing them, never catching a false alarm.
+        return "drop" if s < cfg.scorer.threshold else "send"
+    return sampler.corroborate_motion(
+        g, s, cfg.scorer.threshold, cfg.scorer.motion_send_threshold)
+
+
+def _observe_event(state, cfg, cooldown, now, armed, event, etype, sent, delivered=False):
+    name = cfg.name
+    if delivered:
+        # The live send armed the gate (live_on_alert) just before this call.
+        start = _start_of(event)
+        note_passage_delivered(state, name, start, start, cooldown=cooldown,
+                               person_photo=armed.pop("person_photo", False))
+        state.scene_coordinator.record_delivery(
+            cfg.coordinator.group, name, etype, event, now,
+            window=cfg.coordinator.scene_window,
+        )
+        scene_event = state.scene_coordinator.scene_event(
+            cfg.coordinator.group, event.get("start_time"),
+            window=cfg.coordinator.scene_window,
+            camera_order=cfg.coordinator.camera_order,
+        )
+        if scene_event is not None and state.event_ledger is not None:
+            state.event_ledger.record_scene_event(
+                group=scene_event.group, event_at=scene_event.event_at,
+                lead_camera=scene_event.lead_camera,
+                follow_camera=scene_event.follow_camera,
+                delta_seconds=scene_event.delta_seconds,
+                direction=scene_event.direction,
+            )
+    if cfg.sampler.enabled:
+        sampler.observe_event(state.groups, name, event, etype, sent, now,
+                              cfg.sampler, delivered=delivered)
+
+
+def _scene_allows(state, cfg, now, etype, event):
+    return state.scene_coordinator.allows(
+        cfg.coordinator.group, cfg.name, etype, event, now,
+        window=cfg.coordinator.scene_window,
+    )
+
+
+def _hold_archive(state, name, now, image, etype, s, event=None):
+    path = sentlog.archive_review_if_configured(
+        image, sentlog.review_meta(name, "hold", etype, s, event))
+    g = state.groups.get(name)
+    if g is not None:
+        # Remembered so the sampler's expiry can tell "no second frame ever came"
+        # from "a pan_limit recall yanked the subject out of view mid-wait", and
+        # still has a frame to send when the hold expiry policy says so.
+        sampler.remember_held_frame(g, path, s, now,
+                                    lens=snapshot.frame_lens(image))
+    return path
+
+
+def _burst_sent(state, cfg, now):
+    # Only a real delivery suppresses a follow-up: "sent" also means "queued for
+    # SD" or "Telegram refused it", and dropping a confirmed person on either
+    # would lose it for good.
+    g = state.groups.get(cfg.name)
+    return bool(g and g.get("delivered")
+                and (now - g["last_event_at"]) <= cfg.sampler.group_gap)
+
+
+def _poll_observed(state, name, now, ok, error=None):
+    state.events_reachable[name] = bool(ok)
+    if ok:
+        # An alerted episode keeps its start until the watchdog has sent the
+        # "restored" notice, which reports the episode's length from it.
+        if not state.event_alerted.get(name):
+            state.event_fail_since.pop(name, None)
+        state.event_error.pop(name, None)
+    else:
+        state.event_fail_since.setdefault(name, now)
+        if error is not None:
+            detail = type(error).__name__
+            text = str(error).replace("\n", " ").strip()
+            state.event_error[name] = f"{detail}: {text[:160]}" if text else detail
+
+
+def _send_live_alert(state, cfg, secrets, now, observe_latency, image, caption, score,
+                     incident=None, send_path="live", etype=None):
+    # The live pass takes the same crop+archive route as the sampler and the SD
+    # follow-up: a zoom to Telegram, the whole scene to the sent log.
+    started = _time.monotonic()
+    try:
+        if (state.scene_coordinator is not None and getattr(cfg, "coordinator", None)
+                and cfg.coordinator.group):
+            state.scene_coordinator.record_candidate(
+                cfg.coordinator.group, cfg.name, image, score, captured_at=now,
+                window=cfg.coordinator.scene_window,
+            )
+        return send_alert_photo(cfg, secrets, image, caption, score=score,
+                                incident=incident, send_path=send_path,
+                                etype=etype)
+    finally:
+        observe_latency("telegram", _time.monotonic() - started)
+
+
 def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, secrets,
                      snapshot_for=None, time_str=None, night=True, lens_snapshot_for=None):
     """Poll the detection pipeline once per camera that uses ``getevents``.
@@ -919,116 +1152,32 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
 
         def on_alert(etype, event=None, *, score=None, threshold=None,
                      _raw=gate_on_alert, _armed=live_armed):
-            _armed["person_photo"] = photo_had_person(score, threshold)
-            _raw(etype, event, score=score, threshold=threshold)
+            _live_on_alert(_raw, _armed, etype, event, score, threshold)
 
-        def open_burst(event, _name=name, _cfg=cfg):
-            # The camera's switch, not only the entry's stamp: queued entries persist, and
-            # turning the switch off must end the exception at once.
-            if not keeps_sampling(_cfg):
-                return False
-            start = _start_of(event)
-            return bool(open_burst_entries(state, _name, start, start, cooldown))
+        def open_burst(event, _cfg=cfg):
+            return _open_burst(state, _cfg, cooldown, event)
 
-        def defer(event, etype, live_sent, keep_sampling=False, _name=name, _cfg=cfg,
-                  _source=cfg.snapshot_source):
-            key = "motion" if etype == "motion" else "confirmed"
-            first_span, full_span = sd_followup_spans(_cfg, event, etype)
-            try:
-                start = float(event.get("start_time"))
-            except (TypeError, ValueError):
-                start = None
-            for pending in state.pending_sd:
-                if pending["camera"] != _name:
-                    continue
-                pending_key = "motion" if pending["etype"] == "motion" else "confirmed"
-                if pending_key != key:
-                    continue
-                if key == "motion":
-                    log.info("drop %s: SD follow-up already pending for %s", etype, _name)
-                    return False
-                try:
-                    pending_start = float(pending["event"].get("start_time"))
-                except (TypeError, ValueError):
-                    pending_start = None
-                if start is not None and pending_start is not None:
-                    if abs(start - pending_start) < cooldown:
-                        log.info("drop %s: duplicate SD follow-up already pending for %s", etype, _name)
-                        return False
-                elif pending["etype"] == etype:
-                    log.info("drop %s: SD follow-up already pending for %s", etype, _name)
-                    return False
-            # A local recording is cheap to read twice, so it gets an early first look
-            # at the event's opening seconds. The SD card (a slow download behind
-            # pytapo's freshness guard) does so only when the camera opts in
-            # (sd_early_look): its look is shorter, from the aligned segment start.
-            if _source == "recording":
-                early = recclip.early_span(first_span, _cfg.recording_early_span)
-            elif _cfg.sd_early_look:
-                early = sdclip.card_early_span(first_span, _cfg.sd_early_span)
-            else:
-                early = None
-            entry = {
-                "camera": _name,
-                "etype": etype,
-                "event": event,
-                "span": early or first_span,
-                "full_span": full_span,
-                # Window and due time follow the camera's own event seconds (end_time),
-                # bounded by the camera's hardware budget (sd_span_cap): a longer event
-                # needs a wider window AND a later fetch, or the window end is still
-                # inside pytapo's freshness guard and downloads empty.
-                "due_at": (event.get("start_time") or now)
-                          + (recclip.fresh_delay(early or first_span,
-                                                      _cfg.recording_ready_margin)
-                             if _source == "recording"
-                             else sdclip.fresh_delay(early or first_span,
-                                                     guard=_cfg.sd_fresh_guard)),
-                "live_sent": live_sent,
-            }
-            if key == "confirmed":
-                # The live pass armed the cooldown for this defer just before queuing
-                # it; a later arming is a delivery (see _sd_within_cooldown).
-                entry["armed_at"] = state.last_alert.get((_name, key))
-                if keep_sampling:
-                    # sampler.keep_sampling_on_defer: the burst stays open; a person
-                    # photo of it may pass the cooldown and then marks this entry
-                    # (open_burst_entries, note_passage_delivered).
-                    entry["keep_sampling"] = True
-            if early:
-                entry["rest_span"] = first_span     # read the remainder if the look is empty
-            state.pending_sd.append(entry)
-            return True
+        def defer(event, etype, live_sent, keep_sampling=False, _cfg=cfg):
+            return _queue_sd_followup(state, _cfg, cooldown, now, event, etype, live_sent,
+                                      keep_sampling)
+
         # A lastalarm camera has no SD card: live frame only, never an SD follow-up.
         defer_fn = defer if (cfg.sd_snapshot and not (lastalarm or pushed)) else None
         raw_snapshot = snapshot_for(cfg)
         raw_score = score_for(cfg)
 
         def observe_latency(operation, seconds, _name=name):
-            if not (app.reliability.enabled and app.reliability.latency_metrics):
-                return
-            bucket = state.latency.setdefault(_name, {})
-            reliability.observe_latency(bucket, operation, seconds)
+            _observe_latency(app, state, _name, operation, seconds)
 
         def timed_snapshot(camera, event, _raw=raw_snapshot):
-            started = _time.monotonic()
-            try:
-                return _raw(camera, event)
-            finally:
-                observe_latency("snapshot", _time.monotonic() - started)
+            return _timed_snapshot(observe_latency, _raw, camera, event)
 
         # Scores the lens pick already measured, by frame path: the pick scored the frame
         # it kept, so the live pass takes that answer instead of asking again.
         lens_scores: dict = {}
 
         def timed_score(image, _raw=raw_score, _known=lens_scores):
-            if image in _known:
-                return _known.pop(image)
-            started = _time.monotonic()
-            try:
-                return _raw(image) if _raw is not None else None
-            finally:
-                observe_latency("scorer", _time.monotonic() - started)
+            return _timed_score(observe_latency, _raw, _known, image)
 
         score = timed_score if raw_score is not None else None
         profile = detection.event_profile(getattr(cfg, "event_profile", None))
@@ -1040,18 +1189,8 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
             def lens_pick_snapshot(camera, event, _first=timed_snapshot, _raw=raw_second,
                                    _cfg=cfg, _pt=profile.pt_channel, _score=raw_score,
                                    _known=lens_scores):
-                first = _first(camera, event)
-                if _pt not in detection.event_channels(event):
-                    return first
-                started = _time.monotonic()
-                try:
-                    second = _raw(camera, event)
-                finally:
-                    observe_latency("snapshot", _time.monotonic() - started)
-                image, s = pick_lens_frame(_cfg, first, second, _score)
-                if image and s is not None:
-                    _known[image] = s
-                return image
+                return _lens_pick_snapshot(observe_latency, _first, _raw, _cfg, _pt, _score,
+                                           _known, camera, event)
 
             live_snapshot = lens_pick_snapshot
         seen_kw = {}
@@ -1062,110 +1201,35 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
 
         corroborate = None
         if cfg.sampler.enabled and cfg.scorer.motion_send_threshold is not None:
-            def corroborate(event, s, _name=name, _cfg=cfg):
-                g = sampler.ensure_group(state.groups, _name, event, "motion", now, _cfg.sampler)
-                if _cfg.scorer.person_bit_skips_hold and sampler.is_pir_backed(event):
-                    # Bit 5 is the camera's person class (alarm code 6): such events reach
-                    # the person threshold about as often as AI-person ones (43-80 % vs
-                    # 59-79 % on three cameras), and a replay of their journals found the
-                    # hold only delaying or losing them, never catching a false alarm.
-                    return "drop" if s < _cfg.scorer.threshold else "send"
-                return sampler.corroborate_motion(
-                    g, s, _cfg.scorer.threshold, _cfg.scorer.motion_send_threshold)
+            def corroborate(event, s, _cfg=cfg):
+                return _corroborate_motion(state, _cfg, now, event, s)
 
-        def observe(event, etype, sent, delivered=False, _name=name, _cfg=cfg,
-                    _armed=live_armed):
-            if delivered:
-                # The live send armed the gate (live_on_alert) just before this call.
-                start = _start_of(event)
-                note_passage_delivered(state, _name, start, start, cooldown=cooldown,
-                                       person_photo=_armed.pop("person_photo", False))
-                state.scene_coordinator.record_delivery(
-                    _cfg.coordinator.group, _name, etype, event, now,
-                    window=_cfg.coordinator.scene_window,
-                )
-                scene_event = state.scene_coordinator.scene_event(
-                    _cfg.coordinator.group, event.get("start_time"),
-                    window=_cfg.coordinator.scene_window,
-                    camera_order=_cfg.coordinator.camera_order,
-                )
-                if scene_event is not None and state.event_ledger is not None:
-                    state.event_ledger.record_scene_event(
-                        group=scene_event.group, event_at=scene_event.event_at,
-                        lead_camera=scene_event.lead_camera,
-                        follow_camera=scene_event.follow_camera,
-                        delta_seconds=scene_event.delta_seconds,
-                        direction=scene_event.direction,
-                    )
-            if _cfg.sampler.enabled:
-                sampler.observe_event(state.groups, _name, event, etype, sent, now,
-                                      _cfg.sampler, delivered=delivered)
+        def observe(event, etype, sent, delivered=False, _cfg=cfg, _armed=live_armed):
+            _observe_event(state, _cfg, cooldown, now, _armed, event, etype, sent, delivered)
 
-        def scene_alert(etype, event, _name=name, _cfg=cfg):
-            return state.scene_coordinator.allows(
-                _cfg.coordinator.group, _name, etype, event, now,
-                window=_cfg.coordinator.scene_window,
-            )
+        def scene_alert(etype, event, _cfg=cfg):
+            return _scene_allows(state, _cfg, now, etype, event)
 
         def hold_archive(image, etype, s, event=None, _name=name):
-            path = sentlog.archive_review_if_configured(
-                image, sentlog.review_meta(_name, "hold", etype, s, event))
-            g = state.groups.get(_name)
-            if g is not None:
-                # Remembered so the sampler's expiry can tell "no second frame ever came"
-                # from "a pan_limit recall yanked the subject out of view mid-wait", and
-                # still has a frame to send when the hold expiry policy says so.
-                sampler.remember_held_frame(g, path, s, now,
-                                            lens=snapshot.frame_lens(image))
-            return path
+            return _hold_archive(state, _name, now, image, etype, s, event)
 
-        def burst_sent(_name=name, _cfg=cfg):
-            # Only a real delivery suppresses a follow-up: "sent" also means "queued for
-            # SD" or "Telegram refused it", and dropping a confirmed person on either
-            # would lose it for good.
-            g = state.groups.get(_name)
-            return bool(g and g.get("delivered")
-                        and (now - g["last_event_at"]) <= _cfg.sampler.group_gap)
+        def burst_sent(_cfg=cfg):
+            return _burst_sent(state, _cfg, now)
 
         # The private capture is keyword-only on purpose: monitor._health_observe calls
         # its observer as observe(ok, error) and falls back to observe(ok) on TypeError,
         # so a capture sitting in the second positional slot silently swallows `error`
         # and files every observation under it instead of under the camera.
         def poll_observe(ok, error=None, *, _name=name):
-            state.events_reachable[_name] = bool(ok)
-            if ok:
-                # An alerted episode keeps its start until the watchdog has sent the
-                # "restored" notice, which reports the episode's length from it.
-                if not state.event_alerted.get(_name):
-                    state.event_fail_since.pop(_name, None)
-                state.event_error.pop(_name, None)
-            else:
-                state.event_fail_since.setdefault(_name, now)
-                if error is not None:
-                    detail = type(error).__name__
-                    text = str(error).replace("\n", " ").strip()
-                    state.event_error[_name] = f"{detail}: {text[:160]}" if text else detail
+            _poll_observed(state, _name, now, ok, error)
 
         def media_observe(ok, error=None, *, _name=name):
             state.rtsp_reachable[_name] = bool(ok)
 
         def send_alert(image, caption, score, incident=None, send_path="live", etype=None,
                        _cfg=cfg):
-            # The live pass takes the same crop+archive route as the sampler and the SD
-            # follow-up: a zoom to Telegram, the whole scene to the sent log.
-            started = _time.monotonic()
-            try:
-                if (state.scene_coordinator is not None and getattr(_cfg, "coordinator", None)
-                        and _cfg.coordinator.group):
-                    state.scene_coordinator.record_candidate(
-                        _cfg.coordinator.group, _cfg.name, image, score, captured_at=now,
-                        window=_cfg.coordinator.scene_window,
-                    )
-                return send_alert_photo(_cfg, secrets, image, caption, score=score,
-                                        incident=incident, send_path=send_path,
-                                        etype=etype)
-            finally:
-                observe_latency("telegram", _time.monotonic() - started)
+            return _send_live_alert(state, _cfg, secrets, now, observe_latency, image, caption, score,
+                             incident, send_path, etype)
 
         # night_only camera during the day: mute (drain the watermark, alert nothing).
         watermark = monitor.run_monitor(

@@ -75,7 +75,6 @@ def _version():
     return 0
 
 
-
 RUN_JOURNAL_DIR = "/run/log/journal"
 VAR_JOURNAL_DIR = "/var/log/journal"
 

@@ -374,6 +374,91 @@ def _sampler_vehicle_alert(app, cfg, state, group, image, s, *, now, secrets, ti
         on_alert("vehicle", group["event"])
 
 
+def _sampler_holds_unscored(cfg, group, image, etype, scfg, night):
+    """True when an unscored sampler frame is held instead of sent (the group keeps going)."""
+    if (cfg.scorer.on_error == "hold"
+            and group.get("scored", 0) > 0 and group["frames"] < scfg.max_frames):
+        # Earlier frames of this group were scored and stayed below the bar; an
+        # unscored one is no evidence of a person, so wait for the next interval
+        # instead of spending the group's one send on an unverified frame.
+        log.warning("scorer unavailable; sampler %s holds frame %d/%d after %d "
+                    "scored frame(s)", cfg.name, group["frames"], scfg.max_frames,
+                    group["scored"])
+        monitor.audit_event(cfg, group["event"], etype, "sampler",
+                            "scorer_unavailable", reason="skipped_prior_low_scores")
+        return True
+    if holds_unscored(cfg, night):
+        # scorer.unscored_at_night: hold - no unverified photo at night. The frame
+        # stays in the review log; the group keeps sampling, so a later frame the
+        # scorer can read may still send.
+        log.warning("scorer unavailable at night; sampler %s holds frame %d/%d",
+                    cfg.name, group["frames"], scfg.max_frames)
+        monitor.audit_event(cfg, group["event"], etype, "sampler",
+                            "scorer_unavailable", reason="held_at_night")
+        sentlog.archive_review_if_configured(
+            image, sentlog.review_meta(cfg.name, "hold", etype, None, group["event"]))
+        return True
+    return False
+
+
+def _sampler_loiter_step(cfg, group, image, s, now, scfg, loiter_zone, *, secrets,
+                         time_str):
+    """Feed one scored frame to the loitering streak; notice or observe when it trips."""
+    present = s >= cfg.scorer.threshold
+    in_zone = (not present or loiter_zone is None or bool(loiter_zone(cfg, image)))
+    if sampler.note_loiter(group, present, now, scfg, in_zone=in_zone):
+        minutes = sampler.loiter_minutes(group, now, scfg)
+        log.info("loitering %s: person on %d consecutive frames (~%d min)",
+                 cfg.name, scfg.loiter_frames, minutes)
+        if scfg.loiter_mode == "observe":
+            monitor.audit_event(cfg, group["event"], "person", "sampler",
+                                "would_loiter", score=s,
+                                threshold=cfg.scorer.threshold,
+                                extra={"minutes": minutes})
+        elif not _loiter_notice(cfg, group, image, s, minutes, secrets=secrets,
+                                time_str=time_str):
+            log.warning("loiter notice for %s not delivered", cfg.name)
+
+
+def _sampler_caption(cfg, cam, group, image, etype, s, unscored, now, secrets, time_str):
+    """Describe the frame and build its caption. Returns (description, label, caption)."""
+    description = _caption_describe(cfg, secrets["groq_key"], image)
+    label = enrich.face_label(monitor.face_ids(group["event"]), secrets.get("face_names"))
+    light = (camera.whitelamp_seen(cam, cfg.name, group["event"].get("start_time"),
+                                   force_time=cfg.whitelamp_force_time)
+             if cfg.enrich.light_status and cam is not None else None)
+    caption = notify.build_caption(
+        monitor.TYPE_EMOJI.get(etype, "👁"), time_str(group["event"]),
+        description=description or None, detail=label or None, score=s,
+        light=light, lens=snapshot.frame_lens(image),
+        frame_time=_frame_time(group["event"], now), unverified=unscored,
+        camera=notify.caption_camera(cfg),
+    )
+    return description, label, caption
+
+
+def _sampler_after_send(app, state, cfg, group, etype, s, score, ok, label, description,
+                        now, on_alert):
+    """Book a delivered sampler alert (or log the failed delivery)."""
+    if ok:
+        log.info("alert %s sent (faces=%r, desc=%r, score=%s) [sampler]",
+                 etype, label, description, f"{s:.2f}" if s is not None else "n/a")
+        on_alert(etype, group["event"], score=s,
+                 threshold=cfg.scorer.threshold if score is not None else None)
+        group["sent"] = True
+        group["delivered"] = True
+        note_passage_delivered(
+            state, cfg.name, *group_span(group), cooldown=app.alerts.cooldown,
+            person_photo=photo_had_person(
+                s, cfg.scorer.threshold if score is not None else None))
+        state.scene_coordinator.record_delivery(
+            cfg.coordinator.group, cfg.name, etype, group["event"], now,
+            window=cfg.coordinator.scene_window,
+        )
+    else:
+        log.warning("alert %s Telegram delivery failed [sampler]", etype)
+
+
 def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
                     time_str=None, night=True, loiter_zone=None):
     """Advance sampler groups: follow-up grabs across each open event window.
@@ -431,45 +516,14 @@ def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
             s = score(image) if score is not None else None
             if score is not None and s is not None:
                 group["scored"] = group.get("scored", 0) + 1
-            if (score is not None and s is None and cfg.scorer.on_error == "hold"
-                    and group.get("scored", 0) > 0 and group["frames"] < scfg.max_frames):
-                # Earlier frames of this group were scored and stayed below the bar; an
-                # unscored one is no evidence of a person, so wait for the next interval
-                # instead of spending the group's one send on an unverified frame.
-                log.warning("scorer unavailable; sampler %s holds frame %d/%d after %d "
-                            "scored frame(s)", cfg.name, group["frames"], scfg.max_frames,
-                            group["scored"])
-                monitor.audit_event(cfg, group["event"], etype, "sampler",
-                                    "scorer_unavailable", reason="skipped_prior_low_scores")
-                continue
-            if score is not None and s is None and holds_unscored(cfg, night):
-                # scorer.unscored_at_night: hold - no unverified photo at night. The frame
-                # stays in the review log; the group keeps sampling, so a later frame the
-                # scorer can read may still send.
-                log.warning("scorer unavailable at night; sampler %s holds frame %d/%d",
-                            cfg.name, group["frames"], scfg.max_frames)
-                monitor.audit_event(cfg, group["event"], etype, "sampler",
-                                    "scorer_unavailable", reason="held_at_night")
-                sentlog.archive_review_if_configured(
-                    image, sentlog.review_meta(cfg.name, "hold", etype, None, group["event"]))
+            if score is not None and s is None and _sampler_holds_unscored(
+                    cfg, group, image, etype, scfg, night):
                 continue
             motion_corr = (cfg.scorer.motion_send_threshold is not None
                            and etype == "motion" and not group.get("pir_backed"))
             if sampler.loiter_enabled(scfg) and s is not None:
-                present = s >= cfg.scorer.threshold
-                in_zone = (not present or loiter_zone is None or bool(loiter_zone(cfg, image)))
-                if sampler.note_loiter(group, present, now, scfg, in_zone=in_zone):
-                    minutes = sampler.loiter_minutes(group, now, scfg)
-                    log.info("loitering %s: person on %d consecutive frames (~%d min)",
-                             cfg.name, scfg.loiter_frames, minutes)
-                    if scfg.loiter_mode == "observe":
-                        monitor.audit_event(cfg, group["event"], "person", "sampler",
-                                            "would_loiter", score=s,
-                                            threshold=cfg.scorer.threshold,
-                                            extra={"minutes": minutes})
-                    elif not _loiter_notice(cfg, group, image, s, minutes, secrets=secrets,
-                                            time_str=time_str):
-                        log.warning("loiter notice for %s not delivered", cfg.name)
+                _sampler_loiter_step(cfg, group, image, s, now, scfg, loiter_zone,
+                                     secrets=secrets, time_str=time_str)
             if monitor.vehicle_verdict(cfg, s):
                 _sampler_vehicle_alert(app, cfg, state, group, image, s, now=now,
                                        secrets=secrets, time_str=time_str)
@@ -523,18 +577,8 @@ def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
                 resolve_outbox(cfg, group["event"], "dropped as a scene duplicate [sampler]")
                 group["sent"] = True
                 continue
-            description = _caption_describe(cfg, secrets["groq_key"], image)
-            label = enrich.face_label(monitor.face_ids(group["event"]), secrets.get("face_names"))
-            light = (camera.whitelamp_seen(cam, cfg.name, group["event"].get("start_time"),
-                                           force_time=cfg.whitelamp_force_time)
-                     if cfg.enrich.light_status and cam is not None else None)
-            caption = notify.build_caption(
-                monitor.TYPE_EMOJI.get(etype, "👁"), time_str(group["event"]),
-                description=description or None, detail=label or None, score=s,
-                light=light, lens=snapshot.frame_lens(image),
-                frame_time=_frame_time(group["event"], now), unverified=unscored,
-                camera=notify.caption_camera(cfg),
-            )
+            description, label, caption = _sampler_caption(
+                cfg, cam, group, image, etype, s, unscored, now, secrets, time_str)
             ok = send_alert_photo(cfg, secrets, image, caption, score=s,
                                   incident=incident.incident_id(cfg.name, group["event"]),
                                   send_path="sampler", etype=etype)
@@ -543,23 +587,8 @@ def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
                                 telegram=ok,
                                 reason="scorer_unavailable" if unscored else None,
                                 extra={"degraded": "true"} if unscored else None)
-            if ok:
-                log.info("alert %s sent (faces=%r, desc=%r, score=%s) [sampler]",
-                         etype, label, description, f"{s:.2f}" if s is not None else "n/a")
-                on_alert(etype, group["event"], score=s,
-                         threshold=cfg.scorer.threshold if score is not None else None)
-                group["sent"] = True
-                group["delivered"] = True
-                note_passage_delivered(
-                    state, cfg.name, *group_span(group), cooldown=app.alerts.cooldown,
-                    person_photo=photo_had_person(
-                        s, cfg.scorer.threshold if score is not None else None))
-                state.scene_coordinator.record_delivery(
-                    cfg.coordinator.group, cfg.name, etype, group["event"], now,
-                    window=cfg.coordinator.scene_window,
-                )
-            else:
-                log.warning("alert %s Telegram delivery failed [sampler]", etype)
+            _sampler_after_send(app, state, cfg, group, etype, s, score, ok, label,
+                                description, now, on_alert)
         finally:
             _safe_unlink(image)
 

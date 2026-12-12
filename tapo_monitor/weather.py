@@ -195,14 +195,6 @@ def write_cache(now, raining, path=CACHE_PATH):
 
 # ── last-rain (hysteresis) ──────────────────────────────────────────────────
 
-def read_last_rain(path=LAST_RAIN_PATH):
-    try:
-        val = float(_read_text(path).strip())
-        return val if math.isfinite(val) else None
-    except (OSError, ValueError):
-        return None
-
-
 def touch_rain(now, path=LAST_RAIN_PATH):
     return _atomic_write(path, str(now))
 

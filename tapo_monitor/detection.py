@@ -202,6 +202,7 @@ def event_flags(event):
     return decode_events_1(event.get("events_1"), event.get("event_profile"),
                            event.get("alarm_type"))
 
+
 _PERSON_WORDS = ("person", "human", "people")
 _VEHICLE_WORDS = ("vehicle", "car")
 

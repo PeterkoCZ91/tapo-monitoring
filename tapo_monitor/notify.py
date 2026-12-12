@@ -80,6 +80,7 @@ def _failed_post(exc, what):
                 "it most likely arrived", what, type(exc).__name__)
     return UNCONFIRMED
 
+
 # Marker the vision model returns for a frame with nothing of interest.
 EMPTY_MARKER = "empty"
 
@@ -493,8 +494,3 @@ def send_video(token, chat_id, video_path, caption, reply_to=None, timeout=120,
         ok = _post_video(*args)
     ok = bool(ok)               # UNCONFIRMED counts as delivered
     return ok
-
-
-# Re-export for callers that just want JSON building (kept tiny on purpose).
-def _payload(chat_id, text):  # pragma: no cover - trivial helper
-    return json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML"})

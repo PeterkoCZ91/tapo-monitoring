@@ -313,33 +313,8 @@ def _apply_night_vision_mode(cam, mode, camera=None, failures=None):
     log.info("night vision mode %s -> %s%s", current, mode, f" on {camera}" if camera else "")
 
 
-def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
-               repair_failures=None, camera=None, privacy_on=False, hold=False,
-               motion_refusals=None, linkage=False, repaired=None, lenses=None):
-    """Apply a CameraPlan to a connected camera in firmware-safe order.
-
-    SmartTrack / motion sensitivity / preset first; auto-track asserted LAST and verified.
-    Returns True if auto-track ended in the intended state. Refused repairs are counted
-    into ``repair_failures`` when given, so a camera quietly rejecting them is visible.
-
-    ``hold`` asks for the preset recall to be skipped this pass because auto-track has the
-    lens on a subject. It is honoured ONLY while the plan actually tracks: with tracking
-    off the recall is the single thing that repairs a drifted or nudged aim, so a hold
-    leaking into the day would rebuild the two-day asphalt incident silently.
-    Both exceptions are decided by :func:`tapo_monitor.motion.decide`, the same arbiter
-    the pan-limit guard asks; refusals are counted into ``motion_refusals`` when given.
-    ``linkage`` skips the recall while a dual-lens camera's firmware is turning its
-    pan/tilt lens after a subject (see :func:`cameras_under_linkage`). ``repaired``, when
-    given, collects the self-heals the camera accepted this pass (``detection_notice``
-    uses it to tell "switched back on" from "still off").
-
-    ``lenses`` is a dual-lens camera's per-lens reading (:func:`read_lenses`). With it,
-    motion sensitivity, person detection and vehicle-off are repaired per lens with
-    ``chn_id`` — only on the lenses that drifted or could not be read — because a setter
-    without ``chn_id`` reaches the wide lens alone. Without it (every single-lens camera)
-    the calls are chn-less. Endstop-owned cameras first read supported settings and
-    repair only mismatches or unreadable values; other cameras keep their write policy.
-    """
+def _repair_motion_sensitivity(cam, plan, lenses, repair_failures, camera):
+    """Re-assert the motion sensitivity, per lens on a dual-lens camera."""
     if lenses is not None:
         _repair_lenses(cam, lenses, "motion_sensitivity",
                        lambda lens: _int_or_none(lens.get("digital_sensitivity"))
@@ -359,6 +334,9 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
                 lambda: cam.setMotionDetection(
                     enabled=True, sensitivity=int(plan.motion_sensitivity)),
                 repair_failures)
+
+def _repair_day_night_mode(cam, plan, lenses, repair_failures, camera):
+    """Force IR/day night vision when the plan asks for it."""
     # Force IR night vision when configured (night_vision: ir). The camera otherwise stays
     # in colour mode under a streetlight, whose slow shutter smears any moving subject; IR
     # runs a faster shutter, so the event frame is sharper. Re-asserted every tick so it
@@ -376,6 +354,10 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
         except Exception as exc:  # noqa: BLE001 - a camera control failure must not stop polling
             log.warning("failed to set day/night mode %s: %s", plan.night_vision,
                         logsafe.describe(exc))
+
+def _repair_person_detection(cam, plan, lenses, reliability_config, repair_failures,
+                             camera, repaired):
+    """Re-assert AI person detection (and its sensitivity) every pass."""
     # Self-heal AI person detection (events_1 bit 19). It silently went 'off'
     # after a daemon restart (2026-06-15), demoting people to bare motion that the
     # funnel then dropped. Re-assert ON every tick. When a per-camera
@@ -409,6 +391,9 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
         if (not tracking.guard_setting_matches(cam, "getPersonDetection", person_expected)
                 and _repair("person_detection", _person, repair_failures) and repaired is not None):
             repaired.add("person_detection")
+
+def _repair_vehicle_detection(cam, lenses, reliability_config, repair_failures, camera):
+    """Re-assert vehicle detection OFF every pass."""
     # Keep the camera following people, not cars: the C560WS auto-track swings after any
     # AI-detected target, so vehicle detection is re-asserted OFF every tick (SmartTrack
     # already excludes vehicles, but that alone doesn't stop the detector feeding track).
@@ -422,10 +407,17 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
           and not tracking.guard_setting_matches(cam, "getVehicleDetection", {"enabled": "off"})):
         _repair("vehicle_detection", lambda: cam.setVehicleDetection(False),
                 repair_failures)
+
+def _repair_ldc(cam, plan, reliability_config, repair_failures):
+    """Re-assert lens distortion correction."""
     if plan.ldc is not None and _repair_allowed(reliability_config, "ldc"):
         if hasattr(cam, "setLensDistortionCorrection"):
             _repair("ldc", lambda: cam.setLensDistortionCorrection(plan.ldc),
                     repair_failures)
+
+def _repair_tamper_detection(cam, plan, lenses, reliability_config, repair_failures,
+                             camera):
+    """Re-assert tamper detection, per lens on a dual-lens camera."""
     if (plan.tamper_detection is not None and lenses is not None
             and _repair_allowed(reliability_config, "tamper_detection")):
         if hasattr(cam, "setTamperDetection"):
@@ -448,6 +440,10 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
             def _tamper():
                 cam.setTamperDetection(plan.tamper_detection, plan.tamper_sensitivity or "normal")
             _repair("tamper_detection", _tamper, repair_failures)
+
+def _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failures,
+                            camera):
+    """Re-assert the white lamp configuration, per lens on a dual-lens camera."""
     if ((plan.whitelamp_force_time is not None or plan.whitelamp_intensity is not None)
             and lenses is not None and _repair_allowed(reliability_config, "whitelamp_config")):
         if hasattr(cam, "setWhitelampConfig"):
@@ -493,6 +489,9 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
                 lamp_expected["wtl_intensity_level"] = plan.whitelamp_intensity
             if not tracking.guard_setting_matches(cam, "getWhitelampConfig", lamp_expected):
                 _repair("whitelamp_config", _wtl, repair_failures)
+
+def _repair_night_vision_mode(cam, plan, lenses, repair_failures, camera):
+    """Re-assert the firmware night-vision mode."""
     if (plan.night_vision_mode is not None and lenses is not None
             and hasattr(cam, "setNightVisionModeConfig")):
         _repair_lens_setting(
@@ -502,6 +501,10 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
             repair_failures, camera)
     elif plan.night_vision_mode is not None and hasattr(cam, "setNightVisionModeConfig"):
         _apply_night_vision_mode(cam, plan.night_vision_mode, camera, repair_failures)
+
+def _recall_scheduled_preset(cam, plan, privacy_on, hold, linkage, motion_refusals,
+                            camera):
+    """Recall the planned preset unless the motion arbiter holds it back."""
     # A refused recall must be visible: the camera answers configuration calls happily
     # while sitting off-target, so a silent failure here is indistinguishable from a
     # healthy camera. One sat aimed at the ground for two days (2026-08-20) while this
@@ -530,6 +533,47 @@ def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
                 # blind asphalt.
                 log.info("preset %s recall held for %s: auto-track is on a subject",
                          plan.preset, camera)
+
+
+def apply_plan(cam, plan: CameraPlan, reliability_config=None, *,
+               repair_failures=None, camera=None, privacy_on=False, hold=False,
+               motion_refusals=None, linkage=False, repaired=None, lenses=None):
+    """Apply a CameraPlan to a connected camera in firmware-safe order.
+
+    SmartTrack / motion sensitivity / preset first; auto-track asserted LAST and verified.
+    Returns True if auto-track ended in the intended state. Refused repairs are counted
+    into ``repair_failures`` when given, so a camera quietly rejecting them is visible.
+
+    ``hold`` asks for the preset recall to be skipped this pass because auto-track has the
+    lens on a subject. It is honoured ONLY while the plan actually tracks: with tracking
+    off the recall is the single thing that repairs a drifted or nudged aim, so a hold
+    leaking into the day would rebuild the two-day asphalt incident silently.
+    Both exceptions are decided by :func:`tapo_monitor.motion.decide`, the same arbiter
+    the pan-limit guard asks; refusals are counted into ``motion_refusals`` when given.
+    ``linkage`` skips the recall while a dual-lens camera's firmware is turning its
+    pan/tilt lens after a subject (see :func:`cameras_under_linkage`). ``repaired``, when
+    given, collects the self-heals the camera accepted this pass (``detection_notice``
+    uses it to tell "switched back on" from "still off").
+
+    ``lenses`` is a dual-lens camera's per-lens reading (:func:`read_lenses`). With it,
+    motion sensitivity, person detection and vehicle-off are repaired per lens with
+    ``chn_id`` — only on the lenses that drifted or could not be read — because a setter
+    without ``chn_id`` reaches the wide lens alone. Without it (every single-lens camera)
+    the calls are chn-less. Endstop-owned cameras first read supported settings and
+    repair only mismatches or unreadable values; other cameras keep their write policy.
+    """
+    _repair_motion_sensitivity(cam, plan, lenses, repair_failures, camera)
+    _repair_day_night_mode(cam, plan, lenses, repair_failures, camera)
+    _repair_person_detection(cam, plan, lenses, reliability_config, repair_failures,
+                             camera, repaired)
+    _repair_vehicle_detection(cam, lenses, reliability_config, repair_failures, camera)
+    _repair_ldc(cam, plan, reliability_config, repair_failures)
+    _repair_tamper_detection(cam, plan, lenses, reliability_config, repair_failures,
+                             camera)
+    _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failures,
+                             camera)
+    _repair_night_vision_mode(cam, plan, lenses, repair_failures, camera)
+    _recall_scheduled_preset(cam, plan, privacy_on, hold, linkage, motion_refusals, camera)
     # apply_smarttrack MUST be the LAST configuration call before ensure_autotrack.
     # Live evidence (2026-06-23) showed one of the calls above resets smart_track_info
     # to ALL-OFF; running SmartTrack first let those calls wipe the night people-only

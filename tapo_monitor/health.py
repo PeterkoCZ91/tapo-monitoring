@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import math
 import os
-import tempfile
+
+from .atomicjson import write_json_atomic
 
 SCHEMA_VERSION = 1
 PERSISTED_FIELDS = (
@@ -166,44 +167,21 @@ def load_state(path, state, logger=None):
 
 def save_state(path, state, logger=None):
     """Atomically save health state with mode 0600. Returns success."""
-    directory = os.path.dirname(os.path.abspath(path))
-    temp_path = None
-    try:
-        os.makedirs(directory, mode=0o700, exist_ok=True)
-        fd, temp_path = tempfile.mkstemp(prefix=".health-", dir=directory, text=True)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            payload = {"version": SCHEMA_VERSION, "state": snapshot(state)}
-            hosts = getattr(state, "active_hosts", None)
-            if hosts:     # only a camera that failed over adds this key
-                payload["active_hosts"] = {str(k): str(v) for k, v in hosts.items()}
-            found = getattr(state, "discovered_hosts", None)
-            if found:     # only a camera that MAC rediscovery moved adds this key
-                payload["discovered_hosts"] = {
-                    str(k): {"host": str(v["host"]), "mac": str(v["mac"])}
-                    for k, v in found.items()}
-            scorers = getattr(state, "active_scorers", None)
-            if scorers:   # only a scorer list that failed over adds this key
-                payload["active_scorers"] = {str(k): int(v) for k, v in scorers.items()}
-            json.dump(
-                payload,
-                fh,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temp_path, path)
-        temp_path = None
-        return True
-    except (OSError, TypeError, ValueError) as exc:
-        if logger is not None:
-            logger.warning("health state save failed: %s", exc)
-        return False
-    finally:
-        if temp_path is not None:
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+    def build():
+        payload = {"version": SCHEMA_VERSION, "state": snapshot(state)}
+        hosts = getattr(state, "active_hosts", None)
+        if hosts:     # only a camera that failed over adds this key
+            payload["active_hosts"] = {str(k): str(v) for k, v in hosts.items()}
+        found = getattr(state, "discovered_hosts", None)
+        if found:     # only a camera that MAC rediscovery moved adds this key
+            payload["discovered_hosts"] = {
+                str(k): {"host": str(v["host"]), "mac": str(v["mac"])}
+                for k, v in found.items()}
+        scorers = getattr(state, "active_scorers", None)
+        if scorers:   # only a scorer list that failed over adds this key
+            payload["active_scorers"] = {str(k): int(v) for k, v in scorers.items()}
+        return payload
+
+    return write_json_atomic(path, build, prefix=".health-", logger=logger,
+                             failure="health state save failed", newline=True,
+                             sort_keys=True, separators=(",", ":"))

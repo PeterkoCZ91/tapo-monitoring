@@ -600,6 +600,73 @@ def _sd_vehicle_alert(app, cfg, state, entry, pick, *, now, secrets, time_str):
         entry["vehicle_sent"] = True
 
 
+def _requeue_sd_rest(cfg, entry, frames, card, span, offset, start_time):
+    """Requeue a follow-up whose early look found nothing; the entry is edited in place."""
+    event, etype = entry["event"], entry["etype"]
+    if card and not frames:
+        # The card's early look read nothing at all (download or lookup failed): the
+        # opening seconds, where most subjects are, were never checked. Read the
+        # whole window from the start at its usual time, as without the early look.
+        rest = entry.pop("rest_span")
+        entry.pop("offset", None)
+        entry["span"] = rest
+        entry["due_at"] = start_time + sdclip.fresh_delay(rest, guard=cfg.sd_fresh_guard)
+        monitor.audit_event(cfg, event, etype, "sd", "retry",
+                            reason=f"early_look_unread={span}->{rest}")
+        log.info("retry %s: the card's early look read no frames; "
+                 "reading the whole %ss window", etype, rest)
+        return
+    # The early look found nobody (or the recording had nothing yet): read the
+    # rest of the window at the time the whole window would have been read.
+    # No live fallback here — the full look below still owns that decision.
+    rest = entry.pop("rest_span")
+    entry["offset"] = offset + span
+    entry["span"] = rest - entry["offset"]
+    if card:
+        # Checked frames of nobody: an empty rest must not become a blind grab.
+        entry["early_frames"] = True
+    entry["due_at"] = start_time + (sdclip.fresh_delay(rest, guard=cfg.sd_fresh_guard)
+                                    if card else recclip.fresh_delay(rest, cfg.recording_ready_margin))
+    monitor.audit_event(cfg, event, etype, "sd", "retry",
+                        reason=f"early_look={span}->{rest}")
+    log.info("retry %s: no subject in the first %ss of the %s; "
+             "reading the rest at %ss", etype, span,
+             "card" if card else "recording", rest)
+
+
+def _sd_book_send(app, state, cfg, entry, event, etype, scored, ok, label, description,
+                  selected_score, now):
+    """Record a sent SD follow-up in the alert gate and passage state, or queue a retry.
+
+    Returns whether the entry stays queued.
+    """
+    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    kept = False
+    if ok:
+        log.info("alert %s sent (faces=%r, desc=%r) [sd]", etype, label, description)
+        on_alert(etype, event, score=selected_score,
+                 threshold=cfg.scorer.threshold if scored else None)
+        open_group = state.groups.get(entry["camera"])
+        if open_group is not None:
+            # This burst has now really been alerted on: a later empty-live frame
+            # of the same passage may skip its duplicate follow-up.
+            open_group["delivered"] = True
+        start = _start_of(event)
+        person_photo = photo_had_person(
+            selected_score, cfg.scorer.threshold if scored else None)
+        if open_group is not None and person_photo and start is not None:
+            # The sampler checks this against its group's span (one visit, one message).
+            open_group["sd_person_start"] = start
+        note_passage_delivered(
+            state, entry["camera"], start, start, cooldown=app.alerts.cooldown,
+            person_photo=person_photo)
+    else:
+        log.warning("alert %s Telegram delivery failed [sd]; retry queued", etype)
+        entry["due_at"] = now + 60
+        kept = True
+    return kept
+
+
 def _finish_sd_followup(app, cam_clients, state, job, pick, error, *, now, secrets,
                         snapshot_for, time_str, night):
     """Decide and send one follow-up whose job came back. Runs on the loop.
@@ -638,36 +705,8 @@ def _finish_sd_followup(app, cam_clients, state, job, pick, error, *, now, secre
             _sd_vehicle_alert(app, cfg, state, entry, pick, now=now, secrets=secrets,
                               time_str=time_str)
         card = cfg.snapshot_source != "recording"
-        if image is None and entry.get("rest_span") and card and not frames:
-            # The card's early look read nothing at all (download or lookup failed): the
-            # opening seconds, where most subjects are, were never checked. Read the
-            # whole window from the start at its usual time, as without the early look.
-            rest = entry.pop("rest_span")
-            entry.pop("offset", None)
-            entry["span"] = rest
-            entry["due_at"] = start_time + sdclip.fresh_delay(rest, guard=cfg.sd_fresh_guard)
-            monitor.audit_event(cfg, event, etype, "sd", "retry",
-                                reason=f"early_look_unread={span}->{rest}")
-            log.info("retry %s: the card's early look read no frames; "
-                     "reading the whole %ss window", etype, rest)
-            return True
         if image is None and entry.get("rest_span"):
-            # The early look found nobody (or the recording had nothing yet): read the
-            # rest of the window at the time the whole window would have been read.
-            # No live fallback here — the full look below still owns that decision.
-            rest = entry.pop("rest_span")
-            entry["offset"] = offset + span
-            entry["span"] = rest - entry["offset"]
-            if card:
-                # Checked frames of nobody: an empty rest must not become a blind grab.
-                entry["early_frames"] = True
-            entry["due_at"] = start_time + (sdclip.fresh_delay(rest, guard=cfg.sd_fresh_guard)
-                                            if card else recclip.fresh_delay(rest, cfg.recording_ready_margin))
-            monitor.audit_event(cfg, event, etype, "sd", "retry",
-                                reason=f"early_look={span}->{rest}")
-            log.info("retry %s: no subject in the first %ss of the %s; "
-                     "reading the rest at %ss", etype, span,
-                     "card" if card else "recording", rest)
+            _requeue_sd_rest(cfg, entry, frames, card, span, offset, start_time)
             return True
         if image is None:
             if frames:
@@ -766,30 +805,8 @@ def _finish_sd_followup(app, cam_clients, state, job, pick, error, *, now, secre
         # SD follow-up is a real user-visible alert. Record it in the same gate as
         # live sends, otherwise a person rescued from SD can be followed minutes
         # later by a duplicate motion SD alert from the same passage.
-        _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
-        kept = False
-        if ok:
-            log.info("alert %s sent (faces=%r, desc=%r) [sd]", etype, label, description)
-            on_alert(etype, event, score=selected_score,
-                     threshold=cfg.scorer.threshold if job.scored else None)
-            open_group = state.groups.get(entry["camera"])
-            if open_group is not None:
-                # This burst has now really been alerted on: a later empty-live frame
-                # of the same passage may skip its duplicate follow-up.
-                open_group["delivered"] = True
-            start = _start_of(event)
-            person_photo = photo_had_person(
-                selected_score, cfg.scorer.threshold if job.scored else None)
-            if open_group is not None and person_photo and start is not None:
-                # The sampler checks this against its group's span (one visit, one message).
-                open_group["sd_person_start"] = start
-            note_passage_delivered(
-                state, entry["camera"], start, start, cooldown=app.alerts.cooldown,
-                person_photo=person_photo)
-        else:
-            log.warning("alert %s Telegram delivery failed [sd]; retry queued", etype)
-            entry["due_at"] = now + 60
-            kept = True
+        kept = _sd_book_send(app, state, cfg, entry, event, etype, job.scored, ok, label,
+                             description, selected_score, now)
         monitor.audit_event(cfg, event, etype, "sd", "send", score=selected_score,
                             threshold=cfg.scorer.threshold if job.scored else None,
                             telegram=ok,

@@ -54,6 +54,8 @@ def download_timeout(span=SD_SPAN):
     prematurely while preserving the proven 150 s floor.
     """
     return max(SD_DOWNLOAD_TIMEOUT, int(span * 2.5) + 30)
+
+
 # Ceiling for an event-sized window (see event_span): 48 s downloads in ~90 s on the
 # Pi Zero, comfortably under SD_DOWNLOAD_TIMEOUT where a full 60 s pull (~107 s) is not.
 SD_SPAN_CAP = 48
@@ -118,6 +120,8 @@ def card_early_span(span, early=CARD_EARLY_SPAN):
     if int(span) >= int(early) + SD_FRAME_EVERY:
         return int(early)
     return None
+
+
 # Extract one candidate frame every N seconds of the downloaded span (36/6 -> 7 candidates,
 # so a mid-clip subject is caught without exploding the per-event Groq call count).
 SD_FRAME_EVERY = 6
@@ -648,7 +652,6 @@ def download_main(argv):  # pragma: no cover - subprocess entry, real camera I/O
     """
     import json
 
-
     argv, options = _split_options(argv)
     host, user_env, pass_env, cloud_env, start, out_dir, span, every = argv[:8]
     rotate = int(argv[8]) if len(argv) > 8 else 0
@@ -804,7 +807,6 @@ def clip_main(argv):
     [lookup_retry=0|1 (default 1)]
     """
     import json
-
 
     argv, options = _split_options(argv)
     host, user_env, pass_env, cloud_env, start, out_dir, pre_roll, seconds = argv[:8]

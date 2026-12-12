@@ -1493,17 +1493,16 @@ def _mac_helper(value, mac, where):
     return tuple(items)
 
 
-def _camera(data, index):
-    if not isinstance(data, dict):
-        raise ConfigError(f"cameras[{index}]: must be a mapping")
-    data = _check_keys(data, CameraConfig, f"cameras[{index}]")
-    name = _require(data, "name", f"cameras[{index}]")
-    where = f"camera {name!r}"
-    host, hosts = _hosts(_require(data, "host", where), where)
-    mac = _mac(data.get("mac"), where)
-    mac_helper = _mac_helper(data.get("mac_helper"), mac, where)
-    role = _check_enum(data.get("role", "tracking"), ROLES, "role", where)
-    schedule = _check_enum(data.get("schedule", "astral"), SCHEDULES, "schedule", where)
+def _coerced_int(data, key, default, where):
+    """``int()`` of an option that may be written as a number or a numeric string."""
+    try:
+        return int(data.get(key, default))
+    except (TypeError, ValueError):
+        raise ConfigError(f"{where}: '{key}' must be an integer") from None
+
+
+def _coordinator_options(data, where):
+    """Parse the ``coordinator`` block."""
     coord = data.get("coordinator") or {}
     try:
         scene_window = int(coord.get("scene_window", 15))
@@ -1521,16 +1520,25 @@ def _camera(data, index):
     camera_order = tuple(item.strip() for item in raw_camera_order)
     if len(set(camera_order)) != len(camera_order):
         raise ConfigError(f"{where}: 'coordinator.camera_order' must not contain duplicates")
+    return CoordinatorConfig(
+        group=coord.get("group"),
+        handoff_preset=coord.get("handoff_preset"),
+        scene_window=scene_window,
+        camera_order=camera_order,
+    )
+
+
+def _rtsp_options(data, where):
+    """Validate reachability and the RTSP port/timeout."""
     reachability = _check_enum(data.get("reachability", "ping"),
                                {"ping", "tcp"}, "reachability", where)
-    try:
-        rtsp_port = int(data.get("rtsp_port", 554))
-    except (TypeError, ValueError):
-        raise ConfigError(f"{where}: 'rtsp_port' must be an integer") from None
-    try:
-        rtsp_timeout = int(data.get("rtsp_timeout", 15))
-    except (TypeError, ValueError):
-        raise ConfigError(f"{where}: 'rtsp_timeout' must be an integer") from None
+    rtsp_port = _coerced_int(data, "rtsp_port", 554, where)
+    rtsp_timeout = _coerced_int(data, "rtsp_timeout", 15, where)
+    return {"reachability": reachability, "rtsp_port": rtsp_port, "rtsp_timeout": rtsp_timeout}
+
+
+def _sd_options(data, where):
+    """Validate the SD-card sampling options; returns CameraConfig kwargs."""
     sd_jobs_per_tick = None
     if data.get("sd_jobs_per_tick") is not None:
         try:
@@ -1558,35 +1566,33 @@ def _camera(data, index):
         sd_dense_start = sd_frame_pick in ("largest", "tallest")
     elif not isinstance(sd_dense_start, bool):
         raise ConfigError(f"{where}: 'sd_dense_start' must be true or false")
-    sd_score_parallel = data.get("sd_score_parallel", 1)
-    if isinstance(sd_score_parallel, bool) or not isinstance(sd_score_parallel, int):
-        raise ConfigError(f"{where}: 'sd_score_parallel' must be an integer")
-    if not 1 <= sd_score_parallel <= 4:
-        raise ConfigError(f"{where}: 'sd_score_parallel' must be between 1 and 4")
+    sd_score_parallel = _clip_int(data, "sd_score_parallel", 1, 1, 4, where)
     sd_prefer_face = data.get("sd_prefer_face", False)
     if not isinstance(sd_prefer_face, bool):
         raise ConfigError(f"{where}: 'sd_prefer_face' must be true or false")
-    try:
-        sd_fresh_guard = int(data.get("sd_fresh_guard", 60))
-    except (TypeError, ValueError):
-        raise ConfigError(f"{where}: 'sd_fresh_guard' must be an integer") from None
+    sd_fresh_guard = _coerced_int(data, "sd_fresh_guard", 60, where)
     if not 10 <= sd_fresh_guard <= 120:
         raise ConfigError(f"{where}: 'sd_fresh_guard' must be between 10 and 120")
-    sd_early_span = data.get("sd_early_span", 18)
-    if isinstance(sd_early_span, bool) or not isinstance(sd_early_span, int):
-        raise ConfigError(f"{where}: 'sd_early_span' must be an integer")
-    if not 6 <= sd_early_span <= 30:
-        raise ConfigError(f"{where}: 'sd_early_span' must be between 6 and 30")
-    recording_early_span = data.get("recording_early_span", 24)
-    if isinstance(recording_early_span, bool) or not isinstance(recording_early_span, int):
-        raise ConfigError(f"{where}: 'recording_early_span' must be an integer")
-    if not 6 <= recording_early_span <= 60:
-        raise ConfigError(f"{where}: 'recording_early_span' must be between 6 and 60")
-    recording_ready_margin = data.get("recording_ready_margin", 15)
-    if isinstance(recording_ready_margin, bool) or not isinstance(recording_ready_margin, int):
-        raise ConfigError(f"{where}: 'recording_ready_margin' must be an integer")
-    if not 5 <= recording_ready_margin <= 60:
-        raise ConfigError(f"{where}: 'recording_ready_margin' must be between 5 and 60")
+    sd_early_span = _clip_int(data, "sd_early_span", 18, 6, 30, where)
+    recording_early_span = _clip_int(data, "recording_early_span", 24, 6, 60, where)
+    recording_ready_margin = _clip_int(data, "recording_ready_margin", 15, 5, 60, where)
+    return {
+        "sd_jobs_per_tick": sd_jobs_per_tick,
+        "sd_frame_pick": sd_frame_pick,
+        "min_person_height": min_person_height,
+        "min_person_height_fallback": min_person_height_fallback,
+        "sd_dense_start": sd_dense_start,
+        "sd_score_parallel": sd_score_parallel,
+        "sd_prefer_face": sd_prefer_face,
+        "sd_fresh_guard": sd_fresh_guard,
+        "sd_early_span": sd_early_span,
+        "recording_early_span": recording_early_span,
+        "recording_ready_margin": recording_ready_margin,
+    }
+
+
+def _clip_options(data, where):
+    """Validate the clip_* options; returns CameraConfig kwargs."""
     clip_video = _check_bool(data.get("clip_video", False), "clip_video", where)
     clip_seconds = _clip_int(data, "clip_seconds", 30, 5, 60, where)
     clip_pre_roll = _clip_int(data, "clip_pre_roll", 2, 0, 10, where)
@@ -1601,30 +1607,19 @@ def _camera(data, index):
     clip_source = data.get("clip_source")
     if clip_source is not None and clip_source != "reolink_sd":
         raise ConfigError(f"{where}: 'clip_source' must be 'reolink_sd'")
-    night_vision = data.get("night_vision")
-    if night_vision is not None and night_vision not in ("ir", "auto"):
-        raise ConfigError(f"{where}: 'night_vision' must be 'ir' or 'auto'")
-    quiet_hours_raw = data.get("quiet_hours")
-    quiet_hours = None
-    if quiet_hours_raw is not None:
-        try:
-            quiet_hours = scheduling.parse_clock_window(quiet_hours_raw)
-        except ValueError as exc:
-            raise ConfigError(f"{where}: 'quiet_hours' {exc}") from None
-        if _check_bool(data.get("night_only", False), "night_only", where):
-            raise ConfigError(f"{where}: 'quiet_hours' and 'night_only' are mutually "
-                              f"exclusive (both mute the same Telegram traffic)")
-    try:
-        rotate = int(data.get("rotate", 0))
-    except (TypeError, ValueError):
-        raise ConfigError(f"{where}: 'rotate' must be an integer") from None
-    if rotate not in (0, 90, 180, 270):
-        raise ConfigError(f"{where}: 'rotate' must be one of 0, 90, 180, 270")
-    snapshot_source = data.get("snapshot_source", "sd")
-    if snapshot_source not in ("sd", "recording"):
-        raise ConfigError(f"{where}: 'snapshot_source' must be 'sd' or 'recording'")
-    if snapshot_source == "recording" and not bool(data.get("sd_snapshot", False)):
-        raise ConfigError(f"{where}: snapshot_source 'recording' requires sd_snapshot: true")
+    return {
+        "clip_video": clip_video,
+        "clip_seconds": clip_seconds,
+        "clip_pre_roll": clip_pre_roll,
+        "clip_height": clip_height,
+        "clip_url": clip_url,
+        "clip_token_env": clip_token_env,
+        "clip_source": clip_source,
+    }
+
+
+def _crop_options(data, where):
+    """Validate the crop_* options; returns CameraConfig kwargs."""
     # Without a crop to spend it on, a native grab is pure cost — several seconds per frame
     # on a slow Pi — and nothing would ever use the detail.
     if bool(data.get("crop_from_native", False)) and not bool(data.get("crop_to_subject", False)):
@@ -1652,7 +1647,15 @@ def _camera(data, index):
         raise ConfigError(f"{where}: 'crop_min_px_delivery' must be a whole number") from None
     if crop_min_px_delivery < 0:
         raise ConfigError(f"{where}: 'crop_min_px_delivery' must be 0 or more")
-    detection = _detection(data.get("detection"), where)
+    return {
+        "crop_min_frac": crop_min_frac,
+        "crop_min_px": crop_min_px,
+        "crop_min_px_delivery": crop_min_px_delivery,
+    }
+
+
+def _check_source_limits(data, detection, mac, where):
+    """Reject options the detection sources cannot serve (mac, SD card)."""
     if mac and ("reolink" in detection.sources or "getevents" not in detection.sources
                 and "hubpoll" in detection.sources):
         raise ConfigError(f"{where}: 'mac' (rediscovery) needs a Tapo camera polled over "
@@ -1667,7 +1670,10 @@ def _camera(data, index):
             or data.get("snapshot_source") == "recording"):
         raise ConfigError(f"{where}: detection source 'reolink' has no SD-card path; "
                           "sd_snapshot / sd_motion / recording are not allowed")
-    battery_wake = _battery_wake(data.get("battery_wake"), where)
+
+
+def _check_source_clip_rules(data, detection, clip_video, clip_url, clip_source, mac, where):
+    """Cross-check batterywake / clip options against the detection sources."""
     if "batterywake" in detection.sources:
         if data.get("sd_snapshot") or clip_video or mac:
             raise ConfigError(f"{where}: detection source 'batterywake' has no SD-card or "
@@ -1682,16 +1688,11 @@ def _camera(data, index):
             and "getevents" not in detection.sources):
         raise ConfigError(f"{where}: clip_video reads the camera's SD card and needs "
                           "detection source 'getevents', or a recorder in 'clip_url'")
-    rtsp_keyframes_only = _check_bool(
-        data.get("rtsp_keyframes_only", "reolink" in detection.sources),
-        "rtsp_keyframes_only", where)
-    reolink_triggers = tuple(data.get("reolink_triggers") or ())
-    _check_subset(list(reolink_triggers), {"motion", "people", "vehicle", "dog_cat"},
-                  "reolink_triggers", where)
-    try:
-        hub_poll_interval = int(data.get("hub_poll_interval", 20))
-    except (TypeError, ValueError):
-        raise ConfigError(f"{where}: 'hub_poll_interval' must be an integer") from None
+
+
+def _hub_options(data, detection, rotate, where):
+    """Validate the hub-poll options; returns CameraConfig kwargs."""
+    hub_poll_interval = _coerced_int(data, "hub_poll_interval", 20, where)
     if hub_poll_interval < 1:
         raise ConfigError(f"{where}: 'hub_poll_interval' must be >= 1")
     hub_clip_worker = _check_bool(data.get("hub_clip_worker", False), "hub_clip_worker", where)
@@ -1727,6 +1728,16 @@ def _camera(data, index):
             # its detail while buying nothing.
             raise ConfigError(f"{where}: 'crop_from_native' is not supported with detection "
                               f"source 'hubpoll' (no native frame is grabbed)")
+    return {
+        "hub_poll_interval": hub_poll_interval,
+        "hub_clip_worker": hub_clip_worker,
+        "caption_camera": caption_camera,
+        "inactivity_alert_days": inactivity_alert_days,
+    }
+
+
+def _device_options(data, where):
+    """Validate the camera-setting passthroughs; returns CameraConfig kwargs."""
     ldc = data.get("ldc")
     if ldc is not None and not isinstance(ldc, bool):
         raise ConfigError(f"{where}: 'ldc' must be a boolean")
@@ -1755,12 +1766,18 @@ def _camera(data, index):
             raise ConfigError(f"{where}: 'whitelamp_intensity' must be an integer") from None
         if not 1 <= whitelamp_intensity <= 100:
             raise ConfigError(f"{where}: 'whitelamp_intensity' must be between 1 and 100")
-    sampler = _sampler(data.get("sampler"), where)
-    scorer = _scorer(data.get("scorer"), where)
-    _check_hold_expiry(sampler, scorer, where)
-    _check_loiter(sampler, scorer, where)
-    event_profile = _check_enum(str(data.get("event_profile", "default")).lower(),
-                                set(event_detection.EVENT_PROFILES), "event_profile", where)
+    return {
+        "ldc": ldc,
+        "firmware_auto_upgrade": firmware_auto_upgrade,
+        "tamper_detection": tamper_detection,
+        "tamper_sensitivity": tamper_sensitivity,
+        "whitelamp_force_time": whitelamp_force_time,
+        "whitelamp_intensity": whitelamp_intensity,
+    }
+
+
+def _check_zone_lenses(scorer, event_profile, where):
+    """Check scorer zones against the event_profile's lenses."""
     if scorer.alert_zones and event_detection.event_profile(event_profile).pt_channel is not None:
         # A zone is drawn on one view; a second lens or a moving pan/tilt lens has another.
         raise ConfigError(f"{where}: scorer alert_zones need a fixed view; this event_profile "
@@ -1776,27 +1793,10 @@ def _camera(data, index):
             if lens not in lens_names:
                 raise ConfigError(f"{where}: scorer lens_ignore_zones has unknown lens "
                                   f"{lens!r} (known: {', '.join(sorted(lens_names))})")
-    pan_limit = _pan_limit(data.get("pan_limit"), where)
-    tracking_cfg = _tracking(data.get("tracking"), where)
-    if tracking_cfg.night_end is not None and schedule != "astral":
-        raise ConfigError(f"{where}: tracking.night_end needs schedule: astral, because "
-                          f"schedule: {schedule} already fixes the night")
-    weather_cfg = _weather(data.get("weather"), where)
-    rain_parks = weather_cfg.storm_park or weather_cfg.strategy == "disable_tracking"
-    if rain_parks and tracking_cfg.day_preset is None:
-        # Not an error: rain still switches auto-track off, the lens just stays wherever
-        # the last track left it instead of returning to a known view.
-        log.warning("%s: weather parks this camera in rain (storm_park or disable_tracking) but "
-                    "tracking.day_preset is unset, so rain "
-                    "stops tracking without parking the lens; set tracking.day_preset "
-                    "(e.g. \"2\") to park it", where)
-    if scorer.alert_zones and (role != "static" or pan_limit.enabled):
-        # Not an error: the zones still work while the lens is parked, but auto-track or
-        # a pan-limit recall changes the framing they were drawn on.
-        log.warning("%s: scorer alert_zones are drawn on one framing, but this camera may move "
-                    "(%s); use role: static or keep it on a single preset, or the zones will "
-                    "not match the picture", where,
-                    "role is not static" if role != "static" else "pan_limit is enabled")
+
+
+def _lens_options(data, scorer, event_profile, where):
+    """Validate lens_pick_stream / lens_album."""
     lens_pick_stream = data.get("lens_pick_stream")
     if lens_pick_stream is not None:
         if not isinstance(lens_pick_stream, str) or not lens_pick_stream.strip():
@@ -1818,6 +1818,88 @@ def _camera(data, index):
     if lens_album and lens_pick_stream is None:
         raise ConfigError(f"{where}: 'lens_album' requires lens_pick_stream "
                           f"(the album is made of the two grabbed lens frames)")
+    return lens_pick_stream, lens_album
+
+
+def _camera(data, index):
+    if not isinstance(data, dict):
+        raise ConfigError(f"cameras[{index}]: must be a mapping")
+    data = _check_keys(data, CameraConfig, f"cameras[{index}]")
+    name = _require(data, "name", f"cameras[{index}]")
+    where = f"camera {name!r}"
+    host, hosts = _hosts(_require(data, "host", where), where)
+    mac = _mac(data.get("mac"), where)
+    mac_helper = _mac_helper(data.get("mac_helper"), mac, where)
+    role = _check_enum(data.get("role", "tracking"), ROLES, "role", where)
+    schedule = _check_enum(data.get("schedule", "astral"), SCHEDULES, "schedule", where)
+    coordinator = _coordinator_options(data, where)
+    rtsp = _rtsp_options(data, where)
+    sd = _sd_options(data, where)
+    clip = _clip_options(data, where)
+    night_vision = data.get("night_vision")
+    if night_vision is not None and night_vision not in ("ir", "auto"):
+        raise ConfigError(f"{where}: 'night_vision' must be 'ir' or 'auto'")
+    quiet_hours_raw = data.get("quiet_hours")
+    quiet_hours = None
+    if quiet_hours_raw is not None:
+        try:
+            quiet_hours = scheduling.parse_clock_window(quiet_hours_raw)
+        except ValueError as exc:
+            raise ConfigError(f"{where}: 'quiet_hours' {exc}") from None
+        if _check_bool(data.get("night_only", False), "night_only", where):
+            raise ConfigError(f"{where}: 'quiet_hours' and 'night_only' are mutually "
+                              f"exclusive (both mute the same Telegram traffic)")
+    rotate = _coerced_int(data, "rotate", 0, where)
+    if rotate not in (0, 90, 180, 270):
+        raise ConfigError(f"{where}: 'rotate' must be one of 0, 90, 180, 270")
+    snapshot_source = data.get("snapshot_source", "sd")
+    if snapshot_source not in ("sd", "recording"):
+        raise ConfigError(f"{where}: 'snapshot_source' must be 'sd' or 'recording'")
+    if snapshot_source == "recording" and not bool(data.get("sd_snapshot", False)):
+        raise ConfigError(f"{where}: snapshot_source 'recording' requires sd_snapshot: true")
+    crop = _crop_options(data, where)
+    detection = _detection(data.get("detection"), where)
+    _check_source_limits(data, detection, mac, where)
+    battery_wake = _battery_wake(data.get("battery_wake"), where)
+    _check_source_clip_rules(data, detection, clip["clip_video"], clip["clip_url"],
+                             clip["clip_source"], mac, where)
+    rtsp_keyframes_only = _check_bool(
+        data.get("rtsp_keyframes_only", "reolink" in detection.sources),
+        "rtsp_keyframes_only", where)
+    reolink_triggers = tuple(data.get("reolink_triggers") or ())
+    _check_subset(list(reolink_triggers), {"motion", "people", "vehicle", "dog_cat"},
+                  "reolink_triggers", where)
+    hub = _hub_options(data, detection, rotate, where)
+    device = _device_options(data, where)
+    sampler = _sampler(data.get("sampler"), where)
+    scorer = _scorer(data.get("scorer"), where)
+    _check_hold_expiry(sampler, scorer, where)
+    _check_loiter(sampler, scorer, where)
+    event_profile = _check_enum(str(data.get("event_profile", "default")).lower(),
+                                set(event_detection.EVENT_PROFILES), "event_profile", where)
+    _check_zone_lenses(scorer, event_profile, where)
+    pan_limit = _pan_limit(data.get("pan_limit"), where)
+    tracking_cfg = _tracking(data.get("tracking"), where)
+    if tracking_cfg.night_end is not None and schedule != "astral":
+        raise ConfigError(f"{where}: tracking.night_end needs schedule: astral, because "
+                          f"schedule: {schedule} already fixes the night")
+    weather_cfg = _weather(data.get("weather"), where)
+    rain_parks = weather_cfg.storm_park or weather_cfg.strategy == "disable_tracking"
+    if rain_parks and tracking_cfg.day_preset is None:
+        # Not an error: rain still switches auto-track off, the lens just stays wherever
+        # the last track left it instead of returning to a known view.
+        log.warning("%s: weather parks this camera in rain (storm_park or disable_tracking) but "
+                    "tracking.day_preset is unset, so rain "
+                    "stops tracking without parking the lens; set tracking.day_preset "
+                    "(e.g. \"2\") to park it", where)
+    if scorer.alert_zones and (role != "static" or pan_limit.enabled):
+        # Not an error: the zones still work while the lens is parked, but auto-track or
+        # a pan-limit recall changes the framing they were drawn on.
+        log.warning("%s: scorer alert_zones are drawn on one framing, but this camera may move "
+                    "(%s); use role: static or keep it on a single preset, or the zones will "
+                    "not match the picture", where,
+                    "role is not static" if role != "static" else "pan_limit is enabled")
+    lens_pick_stream, lens_album = _lens_options(data, scorer, event_profile, where)
     return CameraConfig(
         name=name,
         host=host,
@@ -1831,22 +1913,16 @@ def _camera(data, index):
         cloud_password_env=data.get("cloud_password_env"),
         rtsp_user_env=data.get("rtsp_user_env"),
         rtsp_password_env=data.get("rtsp_password_env"),
-        rtsp_port=rtsp_port,
-        reachability=reachability,
+        **rtsp,
         sd_motion_span_cap=int(data["sd_motion_span_cap"]) if data.get("sd_motion_span_cap") is not None else None,
         rtsp_stream=data.get("rtsp_stream", "h264Preview_01_main"
                              if "reolink" in detection.sources else "stream1"),
-        rtsp_timeout=rtsp_timeout,
         rtsp_keyframes_only=rtsp_keyframes_only,
         reolink_triggers=reolink_triggers,
         rotate=rotate,
         sd_snapshot=bool(data.get("sd_snapshot", False)),
         sd_span_cap=int(data["sd_span_cap"]) if data.get("sd_span_cap") is not None else None,
         sd_motion=bool(data.get("sd_motion", False)),
-        sd_jobs_per_tick=sd_jobs_per_tick,
-        sd_frame_pick=sd_frame_pick,
-        min_person_height=min_person_height,
-        min_person_height_fallback=min_person_height_fallback,
         telegram_alerts=_check_bool(data.get("telegram_alerts", True), "telegram_alerts", where),
         outage_notices=_check_bool(data.get("outage_notices", True), "outage_notices", where),
         privacy_notice=bool(data.get("privacy_notice", False)),
@@ -1856,21 +1932,9 @@ def _camera(data, index):
                                               "app_notifications_notice", where),
         follow_app_notifications=_check_bool(data.get("follow_app_notifications", False),
                                              "follow_app_notifications", where),
-        sd_dense_start=sd_dense_start,
-        sd_score_parallel=sd_score_parallel,
-        sd_prefer_face=sd_prefer_face,
         sd_early_look=_check_bool(data.get("sd_early_look", False), "sd_early_look", where),
-        sd_early_span=sd_early_span,
-        recording_early_span=recording_early_span,
-        recording_ready_margin=recording_ready_margin,
-        sd_fresh_guard=sd_fresh_guard,
-        clip_video=clip_video,
-        clip_seconds=clip_seconds,
-        clip_pre_roll=clip_pre_roll,
-        clip_height=clip_height,
-        clip_url=clip_url,
-        clip_token_env=clip_token_env,
-        clip_source=clip_source,
+        **sd,
+        **clip,
         person_sensitivity=int(data["person_sensitivity"]) if data.get("person_sensitivity") is not None else None,
         night_only=_check_bool(data.get("night_only", False), "night_only", where),
         quiet_hours=quiet_hours,
@@ -1878,9 +1942,7 @@ def _camera(data, index):
         snapshot_source=snapshot_source,
         crop_to_subject=bool(data.get("crop_to_subject", False)),
         crop_from_native=bool(data.get("crop_from_native", False)),
-        crop_min_frac=crop_min_frac,
-        crop_min_px=crop_min_px,
-        crop_min_px_delivery=crop_min_px_delivery,
+        **crop,
         event_profile=event_profile,
         lens_pick_stream=lens_pick_stream,
         lens_album=lens_album,
@@ -1888,11 +1950,8 @@ def _camera(data, index):
         hub_device_id=data.get("hub_device_id"),
         hub_device_mac=data.get("hub_device_mac"),
         go2rtc_src=data.get("go2rtc_src"),
-        hub_poll_interval=hub_poll_interval,
-        hub_clip_worker=hub_clip_worker,
-        caption_camera=caption_camera,
+        **hub,
         battery_wake=battery_wake,
-        inactivity_alert_days=inactivity_alert_days,
         hub_user_env=data.get("hub_user_env"),
         hub_password_env=data.get("hub_password_env"),
         detection=detection,
@@ -1903,18 +1962,8 @@ def _camera(data, index):
         scorer=scorer,
         pan_limit=pan_limit,
         light_trigger=_light_trigger(data.get("light_trigger"), where),
-        coordinator=CoordinatorConfig(
-            group=coord.get("group"),
-            handoff_preset=coord.get("handoff_preset"),
-            scene_window=scene_window,
-            camera_order=camera_order,
-        ),
-        ldc=ldc,
-        tamper_detection=tamper_detection,
-        tamper_sensitivity=tamper_sensitivity,
-        whitelamp_force_time=whitelamp_force_time,
-        whitelamp_intensity=whitelamp_intensity,
-        firmware_auto_upgrade=firmware_auto_upgrade,
+        coordinator=coordinator,
+        **device,
     )
 
 

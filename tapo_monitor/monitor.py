@@ -375,6 +375,264 @@ TYPE_EMOJI = {"person": "👤", "vehicle": "🚗", "pet": "🐾", "tamper": "⚠
               "ring": "🔔"}
 
 
+def _light_trigger(cam, cfg, event, etype, *, now, lamp_veto, trigger_whitelamp):
+    """Firmware lamp read-back or software white-lamp trigger for one detected event."""
+    lt = getattr(cfg, "light_trigger", None)
+    if (lt is not None and lt.enabled and getattr(lt, "mode", "software") == "firmware"
+            and cfg.enrich.light_status):
+        # The firmware lights the lamp itself; read it while it is likely still lit
+        # (~20 s after the event) so a later SD/sampler caption can still show it.
+        camera.whitelamp_seen(cam, cfg.name, event.get("start_time"), now=now,
+                              force_time=getattr(cfg, "whitelamp_force_time", None))
+    if (lt is not None and lt.enabled and etype in lt.types
+            and getattr(lt, "mode", "software") == "software"):
+        if lt.window is None or scheduling.in_clock_window(
+            lt.window, datetime.fromtimestamp(now)
+        ):
+            try:
+                veto = lamp_veto() if lamp_veto is not None else None
+            except Exception as exc:  # noqa: BLE001 - a lamp nicety must never stop an alert
+                log.warning("light_trigger: weather veto failed for %s (%s); lighting the lamp",
+                            cfg.name, type(exc).__name__)
+                veto = None
+            if veto:
+                log.info("light_trigger: white lamp for %s not lit (%s event): %s",
+                         cfg.name, etype, veto)
+            elif trigger_whitelamp is not None:
+                force_time = getattr(cfg, "whitelamp_force_time", None)
+                lamp_triggered = False
+                if force_time is not None:
+                    lamp_triggered = _call_compat(trigger_whitelamp, cam,
+                                                  force_time=force_time)
+                else:
+                    lamp_triggered = trigger_whitelamp(cam)
+                if lamp_triggered:
+                    lit_until = now + (force_time or camera.LAMP_DEFAULT_FORCE_TIME)
+                    camera.note_whitelamp(cfg.name, now, lit_until)
+                    if getattr(lt, "cancel_on_drop", "off") == "drop":
+                        camera.note_triggered_lamp(cfg.name, event.get("start_time"), cam,
+                                                   lit_until, lit_from=now)
+                    log.info("light_trigger: turned on white lamp for %s (%s)", cfg.name, etype)
+
+
+def _vehicle_side_alert(cfg, event, image, s, *, can_alert, on_alert, send_alert, time_str,
+                        telegram_token, telegram_chat):
+    """Opt-in vehicle alert (scorer.alert_vehicles): its own cooldown, caption and audit type.
+
+    A side alert: the person handling goes on exactly as without it, and it never arms the
+    person cooldown.
+    """
+    # Opt-in vehicle alert (scorer.alert_vehicles): its own cooldown, caption
+    # and audit type. It is a side alert: the person handling below goes on
+    # exactly as without it (a confirmed person with an empty frame still gets
+    # its SD follow-up), and it never arms the person cooldown.
+    if not _can_alert(can_alert, "vehicle", event):
+        log.info("skip vehicle: cooldown active")
+        audit_event(cfg, event, "vehicle", "live", "cooldown")
+    elif cfg.scorer.vehicle_mode == "observe":
+        log.info("observe vehicle (score=%.2f): not sent", s.vehicle)
+        audit_event(cfg, event, "vehicle", "live", "would_send", score=s.vehicle,
+                    threshold=cfg.scorer.vehicle_threshold,
+                    reason="vehicle_observe")
+    else:
+        v_caption = notify.build_caption(
+            TYPE_EMOJI["vehicle"], time_str(event), lens=album_lens(image),
+            camera=notify.caption_camera(cfg))
+        v_incident = incident_id(cfg.name, event)
+        v_ok = (send_alert(image, v_caption, None, incident=v_incident,
+                           send_path="live", etype="vehicle")
+                if send_alert is not None
+                else notify.send_photo(telegram_token, telegram_chat, image,
+                                       v_caption, incident=v_incident,
+                                       send_path="live"))
+        audit_event(cfg, event, "vehicle", "live", "send", score=s.vehicle,
+                    threshold=cfg.scorer.vehicle_threshold, telegram=v_ok)
+        if v_ok:
+            log.info("alert vehicle sent (score=%.2f)", s.vehicle)
+            _on_alert(on_alert, "vehicle", event)
+
+
+def _cooldown_gate(cfg, event, etype, *, can_alert, open_burst, face_names, scene_alert):
+    """Per-type cooldown and scene gates. Returns ``(stop, cooled_open)``."""
+    cooled_open = False
+    if not _can_alert(can_alert, etype, event):
+        if etype != "motion" and has_known_face(event, face_names):
+            # A known face is new information, not a burst duplicate — the cooldown
+            # must not eat it. Unknown face IDs are too noisy for this exception and
+            # stay cooldown-gated.
+            log.info("cooldown override %s: recognized face present", etype)
+        elif open_burst is not None and open_burst(event):
+            # The cooldown was armed by this passage's own empty-frame defer, and
+            # nothing has reached the phone. Only a frame that shows the person may
+            # pass it (decided once the frame is scored, below).
+            cooled_open = True
+        else:
+            log.info("skip %s: cooldown active", etype)
+            # Only this event is cooled down; a later event in the same poll may be new.
+            audit_event(cfg, event, etype, "live", "cooldown")
+            return True, cooled_open
+    if not _can_alert(scene_alert, etype, event):
+        log.info("skip %s: scene duplicate", etype)
+        audit_event(cfg, event, etype, "live", "scene_duplicate", reason="same_scene")
+        return True, cooled_open
+    return False, cooled_open
+
+
+def _snapshot_failed(cfg, event, etype, *, defer, defer_motion, on_alert, observe):
+    """No live frame even after the retry: queue an SD follow-up or skip."""
+    # Confirmed person but no live frame: queue an SD follow-up that MUST send
+    # (live_sent=False) so the person isn't lost. PIR-backed motion can opt into
+    # the same second chance, but still must find a subject in SD before alerting.
+    if defer is not None and etype != "motion" or defer_motion:
+        log.warning("defer %s: live snapshot failed, SD follow-up queued", etype)
+        _on_alert(on_alert, etype, event)
+        defer(event, etype, False)
+        audit_event(cfg, event, etype, "live", "defer", reason="snapshot_failed")
+        _observe(observe, event, etype, True)
+    else:
+        log.warning("skip %s: snapshot failed (after retry)", etype)
+        audit_event(cfg, event, etype, "live", "snapshot_failed")
+        _observe(observe, event, etype, False)
+
+
+def _corroborate_motion(cfg, event, etype, image, s, *, corroborate, hold_archive, observe):
+    """Corroboration verdict for a motion frame. True when held or dropped (stop)."""
+    # Do not alert on a single marginal motion frame — an empty IR scene can
+    # hallucinate a person once and not on the next, while a real subject
+    # persists across the sampler window. PIR means the motion was physically
+    # near, but it is not visual person confirmation and must not bypass this
+    # gate. Camera-confirmed person events keep the immediate path above.
+    verdict = corroborate(event, s)
+    if verdict == "hold":
+        log.info("hold %s: score %.2f awaiting corroboration", etype, s)
+        audit_event(cfg, event, etype, "live", "hold", score=s,
+                    threshold=cfg.scorer.threshold, reason="awaiting_corroboration")
+        if hold_archive is not None:
+            hold_archive(image, etype, s, event)
+        else:
+            sentlog.archive_review_if_configured(
+                image, sentlog.review_meta(cfg.name, "hold", etype, s, event))
+        _observe(observe, event, etype, False)
+        return True
+    if verdict == "drop":
+        log.info("drop %s: score %.2f below threshold %.2f",
+                 etype, s, cfg.scorer.threshold)
+        audit_event(cfg, event, etype, "live", "drop", score=s,
+                    threshold=cfg.scorer.threshold, reason="below_threshold")
+        sample_drop(cfg, image, etype, s, "live", event)
+        _observe(observe, event, etype, False)
+        return True
+    return False
+
+
+def _drop_empty_motion(cfg, event, etype, image, s, *, score, observe):
+    """Drop an empty motion frame (no SD follow-up available)."""
+    if score is not None:
+        # Keep the score in the trace: threshold calibration reads this.
+        log.info("drop %s: score %.2f below threshold %.2f",
+                 etype, s, cfg.scorer.threshold)
+        audit_event(cfg, event, etype, "live", "drop", score=s,
+                    threshold=cfg.scorer.threshold, reason="below_threshold")
+        sample_drop(cfg, image, etype, s, "live", event)
+    else:
+        log.info("drop %s: the vision model reports an empty scene", etype)
+        audit_event(cfg, event, etype, "live", "drop", reason="empty")
+    _observe(observe, event, etype, False)
+
+
+def _defer_empty_person_frame(cfg, event, etype, s, *, score, defer, burst_sent, on_alert,
+                              observe):
+    """Empty live frame of a confirmed non-motion event with an SD path: drop or defer."""
+    if burst_sent is not None and burst_sent():
+        # A frame of this same passage already went out (e.g. a bare-motion
+        # frame seconds earlier scored as the subject); an SD follow-up
+        # would repeat it.
+        log.info("drop %s: live empty, burst already alerted", etype)
+        audit_event(cfg, event, etype, "live", "drop", score=s,
+                    threshold=cfg.scorer.threshold if score is not None else None,
+                    reason="burst_already_sent")
+        _observe(observe, event, etype, False)
+        return
+    if _keeps_sampling(cfg) and score is not None:
+        # sampler.keep_sampling_on_defer: queue the follow-up and arm the
+        # cooldown as always, but leave the burst open. A group marked sent
+        # stops the sampler that often photographs the person seconds later,
+        # and the cooldown would skip the next live person frames of this
+        # very passage; the person then arrives minutes late from the card,
+        # or not at all. So the sampler keeps sampling, and a sampler or live
+        # frame showing the person at the threshold may pass the cooldown
+        # while this follow-up is queued (open_burst). Once one is delivered
+        # the follow-up is dropped; when none is it sends as before. Only
+        # with a scorer: without one nothing can tell a person photo.
+        _on_alert(on_alert, etype, event)
+        if not _defer(defer, event, etype, False, keep_sampling=True):
+            log.info("drop %s: live empty, follow-up of this passage already "
+                     "queued", etype)
+            audit_event(cfg, event, etype, "live", "drop", score=s,
+                        threshold=cfg.scorer.threshold,
+                        reason="followup_pending",
+                        extra={"keep_sampling": "true"})
+            _observe(observe, event, etype, False)
+            return
+        log.info("defer %s: live empty, SD follow-up queued, burst kept open",
+                 etype)
+        audit_event(cfg, event, etype, "live", "defer", score=s,
+                    threshold=cfg.scorer.threshold, reason="below_threshold",
+                    extra={"keep_sampling": "true"})
+        _observe(observe, event, etype, False)
+        return
+    # Camera confirmed a person but the frame shows nothing — hand it to
+    # the SD follow-up (live_sent=False) instead of pinging a blank photo.
+    # Still record the alert so the per-type cooldown sees this person.
+    log.info("defer %s: live empty, SD follow-up queued (no live send)", etype)
+    _on_alert(on_alert, etype, event)
+    defer(event, etype, False)
+    audit_event(cfg, event, etype, "live", "defer", score=s,
+                threshold=cfg.scorer.threshold if score is not None else None,
+                reason="below_threshold" if score is not None else "empty")
+    _observe(observe, event, etype, True)
+
+
+def _send_live_alert(cam, cfg, event, etype, image, s, description, *, score, defer, observe,
+                     on_alert, send_alert, face_names, time_str, telegram_token,
+                     telegram_chat):
+    """Caption and send the live frame; hand it to the SD follow-up if delivery fails."""
+    label = enrich.face_label(face_ids(event), face_names)
+    light = (camera.whitelamp_seen(cam, cfg.name, event.get("start_time"),
+                                   force_time=cfg.whitelamp_force_time)
+             if cfg.enrich.light_status else None)
+    caption = notify.build_caption(
+        TYPE_EMOJI.get(etype, "👁"), time_str(event),
+        description=description or None, detail=label or None, score=s,
+        light=light, lens=album_lens(image), camera=notify.caption_camera(cfg),
+    )
+    incident = incident_id(cfg.name, event)
+    ok = (send_alert(image, caption, s, incident=incident, send_path="live",
+                     etype=etype)
+          if send_alert is not None
+          else notify.send_photo(telegram_token, telegram_chat, image, caption,
+                                 incident=incident, send_path="live"))
+    audit_event(cfg, event, etype, "live", "send", score=s,
+                threshold=cfg.scorer.threshold if score is not None else None,
+                telegram=ok)
+    if ok:
+        log.info("alert %s sent (faces=%r, desc=%r)", etype, label, description)
+        _on_alert(on_alert, etype, event, s,
+                  cfg.scorer.threshold if score is not None else None)
+        _observe(observe, event, etype, True, delivered=True)
+    else:
+        # The event watermark has already advanced, so the live poll cannot
+        # simply see this event again. Hand it to an available SD follow-up;
+        # otherwise report it unsent so the sampler can keep the group open.
+        if defer is not None:
+            log.warning("alert %s Telegram delivery failed; SD retry queued", etype)
+            defer(event, etype, False)
+            _observe(observe, event, etype, True)
+        else:
+            log.warning("alert %s Telegram delivery failed", etype)
+            _observe(observe, event, etype, False)
+
+
 def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_chat,
                 vision=None,
                 snapshot, time_str, can_alert=None, on_alert=None, face_names=None,
@@ -460,42 +718,8 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
     def _process(event, etype):
         audit_event(cfg, event, etype, "getevents", "detect")
         mqtt_bridge.note_detect(cfg.name)       # no-op unless the mqtt: block is set
-        lt = getattr(cfg, "light_trigger", None)
-        if (lt is not None and lt.enabled and getattr(lt, "mode", "software") == "firmware"
-                and cfg.enrich.light_status):
-            # The firmware lights the lamp itself; read it while it is likely still lit
-            # (~20 s after the event) so a later SD/sampler caption can still show it.
-            camera.whitelamp_seen(cam, cfg.name, event.get("start_time"), now=now,
-                                  force_time=getattr(cfg, "whitelamp_force_time", None))
-        if (lt is not None and lt.enabled and etype in lt.types
-                and getattr(lt, "mode", "software") == "software"):
-            if lt.window is None or scheduling.in_clock_window(
-                lt.window, datetime.fromtimestamp(now)
-            ):
-                try:
-                    veto = lamp_veto() if lamp_veto is not None else None
-                except Exception as exc:  # noqa: BLE001 - a lamp nicety must never stop an alert
-                    log.warning("light_trigger: weather veto failed for %s (%s); lighting the lamp",
-                                cfg.name, type(exc).__name__)
-                    veto = None
-                if veto:
-                    log.info("light_trigger: white lamp for %s not lit (%s event): %s",
-                             cfg.name, etype, veto)
-                elif trigger_whitelamp is not None:
-                    force_time = getattr(cfg, "whitelamp_force_time", None)
-                    lamp_triggered = False
-                    if force_time is not None:
-                        lamp_triggered = _call_compat(trigger_whitelamp, cam,
-                                                      force_time=force_time)
-                    else:
-                        lamp_triggered = trigger_whitelamp(cam)
-                    if lamp_triggered:
-                        lit_until = now + (force_time or camera.LAMP_DEFAULT_FORCE_TIME)
-                        camera.note_whitelamp(cfg.name, now, lit_until)
-                        if getattr(lt, "cancel_on_drop", "off") == "drop":
-                            camera.note_triggered_lamp(cfg.name, event.get("start_time"), cam,
-                                                       lit_until, lit_from=now)
-                        log.info("light_trigger: turned on white lamp for %s (%s)", cfg.name, etype)
+        _light_trigger(cam, cfg, event, etype, now=now, lamp_veto=lamp_veto,
+                       trigger_whitelamp=trigger_whitelamp)
         event_flags = detection.event_flags(event)
         defer_motion = (
             etype == "motion"
@@ -513,26 +737,10 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
             log.info("skip %s: known face present (ignored: %s)", etype, label)
             audit_event(cfg, event, etype, "live", "ignore_known", reason="known_face")
             return
-        cooled_open = False
-        if not _can_alert(can_alert, etype, event):
-            if etype != "motion" and has_known_face(event, face_names):
-                # A known face is new information, not a burst duplicate — the cooldown
-                # must not eat it. Unknown face IDs are too noisy for this exception and
-                # stay cooldown-gated.
-                log.info("cooldown override %s: recognized face present", etype)
-            elif open_burst is not None and open_burst(event):
-                # The cooldown was armed by this passage's own empty-frame defer, and
-                # nothing has reached the phone. Only a frame that shows the person may
-                # pass it (decided once the frame is scored, below).
-                cooled_open = True
-            else:
-                log.info("skip %s: cooldown active", etype)
-                # Only this event is cooled down; a later event in the same poll may be new.
-                audit_event(cfg, event, etype, "live", "cooldown")
-                return
-        if not _can_alert(scene_alert, etype, event):
-            log.info("skip %s: scene duplicate", etype)
-            audit_event(cfg, event, etype, "live", "scene_duplicate", reason="same_scene")
+        stop, cooled_open = _cooldown_gate(cfg, event, etype, can_alert=can_alert,
+                                           open_burst=open_burst, face_names=face_names,
+                                           scene_alert=scene_alert)
+        if stop:
             return
         image = snapshot(cam, event)
         if not image:
@@ -541,19 +749,8 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
             image = snapshot(cam, event)
         _health_observe(media_observe, image is not None)
         if not image:
-            # Confirmed person but no live frame: queue an SD follow-up that MUST send
-            # (live_sent=False) so the person isn't lost. PIR-backed motion can opt into
-            # the same second chance, but still must find a subject in SD before alerting.
-            if defer is not None and etype != "motion" or defer_motion:
-                log.warning("defer %s: live snapshot failed, SD follow-up queued", etype)
-                _on_alert(on_alert, etype, event)
-                defer(event, etype, False)
-                audit_event(cfg, event, etype, "live", "defer", reason="snapshot_failed")
-                _observe(observe, event, etype, True)
-            else:
-                log.warning("skip %s: snapshot failed (after retry)", etype)
-                audit_event(cfg, event, etype, "live", "snapshot_failed")
-                _observe(observe, event, etype, False)
+            _snapshot_failed(cfg, event, etype, defer=defer, defer_motion=defer_motion,
+                             on_alert=on_alert, observe=observe)
             return
         try:
             description = ""
@@ -592,34 +789,10 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                 # empty, so nothing is — every live frame goes straight out.
                 empty = False
             if vehicle_verdict(cfg, s):
-                # Opt-in vehicle alert (scorer.alert_vehicles): its own cooldown, caption
-                # and audit type. It is a side alert: the person handling below goes on
-                # exactly as without it (a confirmed person with an empty frame still gets
-                # its SD follow-up), and it never arms the person cooldown.
-                if not _can_alert(can_alert, "vehicle", event):
-                    log.info("skip vehicle: cooldown active")
-                    audit_event(cfg, event, "vehicle", "live", "cooldown")
-                elif cfg.scorer.vehicle_mode == "observe":
-                    log.info("observe vehicle (score=%.2f): not sent", s.vehicle)
-                    audit_event(cfg, event, "vehicle", "live", "would_send", score=s.vehicle,
-                                threshold=cfg.scorer.vehicle_threshold,
-                                reason="vehicle_observe")
-                else:
-                    v_caption = notify.build_caption(
-                        TYPE_EMOJI["vehicle"], time_str(event), lens=album_lens(image),
-                        camera=notify.caption_camera(cfg))
-                    v_incident = incident_id(cfg.name, event)
-                    v_ok = (send_alert(image, v_caption, None, incident=v_incident,
-                                       send_path="live", etype="vehicle")
-                            if send_alert is not None
-                            else notify.send_photo(telegram_token, telegram_chat, image,
-                                                   v_caption, incident=v_incident,
-                                                   send_path="live"))
-                    audit_event(cfg, event, "vehicle", "live", "send", score=s.vehicle,
-                                threshold=cfg.scorer.vehicle_threshold, telegram=v_ok)
-                    if v_ok:
-                        log.info("alert vehicle sent (score=%.2f)", s.vehicle)
-                        _on_alert(on_alert, "vehicle", event)
+                _vehicle_side_alert(cfg, event, image, s, can_alert=can_alert,
+                                    on_alert=on_alert, send_alert=send_alert,
+                                    time_str=time_str, telegram_token=telegram_token,
+                                    telegram_chat=telegram_chat)
             if cooled_open and (s is None or s < cfg.scorer.threshold):
                 # Not a person photo (or the scorer could not tell): the cooldown the
                 # defer armed holds, as it does with keep_sampling_on_defer off.
@@ -660,91 +833,20 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                 # persists across the sampler window. PIR means the motion was physically
                 # near, but it is not visual person confirmation and must not bypass this
                 # gate. Camera-confirmed person events keep the immediate path above.
-                verdict = corroborate(event, s)
-                if verdict == "hold":
-                    log.info("hold %s: score %.2f awaiting corroboration", etype, s)
-                    audit_event(cfg, event, etype, "live", "hold", score=s,
-                                threshold=cfg.scorer.threshold, reason="awaiting_corroboration")
-                    if hold_archive is not None:
-                        hold_archive(image, etype, s, event)
-                    else:
-                        sentlog.archive_review_if_configured(
-                            image, sentlog.review_meta(cfg.name, "hold", etype, s, event))
-                    _observe(observe, event, etype, False)
-                    return
-                if verdict == "drop":
-                    log.info("drop %s: score %.2f below threshold %.2f",
-                             etype, s, cfg.scorer.threshold)
-                    audit_event(cfg, event, etype, "live", "drop", score=s,
-                                threshold=cfg.scorer.threshold, reason="below_threshold")
-                    sample_drop(cfg, image, etype, s, "live", event)
-                    _observe(observe, event, etype, False)
+                if _corroborate_motion(cfg, event, etype, image, s, corroborate=corroborate,
+                                       hold_archive=hold_archive, observe=observe):
                     return
                 empty = False   # verdict == "send": fall through to the send block
             if etype == "motion":
                 if empty:
                     # defer_motion was handled above, before the corroborate gate.
-                    if score is not None:
-                        # Keep the score in the trace: threshold calibration reads this.
-                        log.info("drop %s: score %.2f below threshold %.2f",
-                                 etype, s, cfg.scorer.threshold)
-                        audit_event(cfg, event, etype, "live", "drop", score=s,
-                                    threshold=cfg.scorer.threshold, reason="below_threshold")
-                        sample_drop(cfg, image, etype, s, "live", event)
-                    else:
-                        log.info("drop %s: the vision model reports an empty scene", etype)
-                        audit_event(cfg, event, etype, "live", "drop", reason="empty")
-                    _observe(observe, event, etype, False)
+                    _drop_empty_motion(cfg, event, etype, image, s, score=score,
+                                       observe=observe)
                     return
             elif empty and defer is not None:
-                if burst_sent is not None and burst_sent():
-                    # A frame of this same passage already went out (e.g. a bare-motion
-                    # frame seconds earlier scored as the subject); an SD follow-up
-                    # would repeat it.
-                    log.info("drop %s: live empty, burst already alerted", etype)
-                    audit_event(cfg, event, etype, "live", "drop", score=s,
-                                threshold=cfg.scorer.threshold if score is not None else None,
-                                reason="burst_already_sent")
-                    _observe(observe, event, etype, False)
-                    return
-                if _keeps_sampling(cfg) and score is not None:
-                    # sampler.keep_sampling_on_defer: queue the follow-up and arm the
-                    # cooldown as always, but leave the burst open. A group marked sent
-                    # stops the sampler that often photographs the person seconds later,
-                    # and the cooldown would skip the next live person frames of this
-                    # very passage; the person then arrives minutes late from the card,
-                    # or not at all. So the sampler keeps sampling, and a sampler or live
-                    # frame showing the person at the threshold may pass the cooldown
-                    # while this follow-up is queued (open_burst). Once one is delivered
-                    # the follow-up is dropped; when none is it sends as before. Only
-                    # with a scorer: without one nothing can tell a person photo.
-                    _on_alert(on_alert, etype, event)
-                    if not _defer(defer, event, etype, False, keep_sampling=True):
-                        log.info("drop %s: live empty, follow-up of this passage already "
-                                 "queued", etype)
-                        audit_event(cfg, event, etype, "live", "drop", score=s,
-                                    threshold=cfg.scorer.threshold,
-                                    reason="followup_pending",
-                                    extra={"keep_sampling": "true"})
-                        _observe(observe, event, etype, False)
-                        return
-                    log.info("defer %s: live empty, SD follow-up queued, burst kept open",
-                             etype)
-                    audit_event(cfg, event, etype, "live", "defer", score=s,
-                                threshold=cfg.scorer.threshold, reason="below_threshold",
-                                extra={"keep_sampling": "true"})
-                    _observe(observe, event, etype, False)
-                    return
-                # Camera confirmed a person but the frame shows nothing — hand it to
-                # the SD follow-up (live_sent=False) instead of pinging a blank photo.
-                # Still record the alert so the per-type cooldown sees this person.
-                log.info("defer %s: live empty, SD follow-up queued (no live send)", etype)
-                _on_alert(on_alert, etype, event)
-                defer(event, etype, False)
-                audit_event(cfg, event, etype, "live", "defer", score=s,
-                            threshold=cfg.scorer.threshold if score is not None else None,
-                            reason="below_threshold" if score is not None else "empty")
-                _observe(observe, event, etype, True)
+                _defer_empty_person_frame(cfg, event, etype, s, score=score, defer=defer,
+                                          burst_sent=burst_sent, on_alert=on_alert,
+                                          observe=observe)
                 return
             elif empty:
                 # No SD path (sd_snapshot off): keep the always-send safety net — a
@@ -757,40 +859,11 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
                 description = enrich.groq_describe(groq_key, image, **(vision or {}))
                 if notify.is_empty_scene(description):
                     description = ""
-            label = enrich.face_label(face_ids(event), face_names)
-            light = (camera.whitelamp_seen(cam, cfg.name, event.get("start_time"),
-                                           force_time=cfg.whitelamp_force_time)
-                     if cfg.enrich.light_status else None)
-            caption = notify.build_caption(
-                TYPE_EMOJI.get(etype, "👁"), time_str(event),
-                description=description or None, detail=label or None, score=s,
-                light=light, lens=album_lens(image), camera=notify.caption_camera(cfg),
-            )
-            incident = incident_id(cfg.name, event)
-            ok = (send_alert(image, caption, s, incident=incident, send_path="live",
-                             etype=etype)
-                  if send_alert is not None
-                  else notify.send_photo(telegram_token, telegram_chat, image, caption,
-                                         incident=incident, send_path="live"))
-            audit_event(cfg, event, etype, "live", "send", score=s,
-                        threshold=cfg.scorer.threshold if score is not None else None,
-                        telegram=ok)
-            if ok:
-                log.info("alert %s sent (faces=%r, desc=%r)", etype, label, description)
-                _on_alert(on_alert, etype, event, s,
-                          cfg.scorer.threshold if score is not None else None)
-                _observe(observe, event, etype, True, delivered=True)
-            else:
-                # The event watermark has already advanced, so the live poll cannot
-                # simply see this event again. Hand it to an available SD follow-up;
-                # otherwise report it unsent so the sampler can keep the group open.
-                if defer is not None:
-                    log.warning("alert %s Telegram delivery failed; SD retry queued", etype)
-                    defer(event, etype, False)
-                    _observe(observe, event, etype, True)
-                else:
-                    log.warning("alert %s Telegram delivery failed", etype)
-                    _observe(observe, event, etype, False)
+            _send_live_alert(cam, cfg, event, etype, image, s, description, score=score,
+                             defer=defer, observe=observe, on_alert=on_alert,
+                             send_alert=send_alert, face_names=face_names,
+                             time_str=time_str, telegram_token=telegram_token,
+                             telegram_chat=telegram_chat)
         finally:
             _safe_unlink(image)
 

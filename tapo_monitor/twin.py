@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 from collections.abc import Mapping
 
 from . import capabilities, drift
+from .atomicjson import write_json_atomic
 
 SCHEMA_VERSION = 1
 # Bounded so the always-rewritten state file cannot grow without limit when a camera flaps.
@@ -422,36 +422,11 @@ def fleet_entry(*, captured_at, snapshot, health, evaluation, previous=None):
 
 def save_state(path, cameras, logger=None):
     """Atomically persist a redacted fleet twin with mode 0600."""
-    directory = os.path.dirname(os.path.abspath(path))
-    temp_path = None
-    try:
-        os.makedirs(directory, mode=0o700, exist_ok=True)
-        fd, temp_path = tempfile.mkstemp(prefix=".twin-", dir=directory, text=True)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(
-                {"version": SCHEMA_VERSION, "cameras": capabilities.redact(cameras)},
-                fh,
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
-            )
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temp_path, path)
-        temp_path = None
-        return True
-    except (OSError, TypeError, ValueError) as exc:
-        if logger is not None:
-            logger.warning("digital twin state save failed: %s", type(exc).__name__)
-        return False
-    finally:
-        if temp_path is not None:
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+    return write_json_atomic(
+        path, lambda: {"version": SCHEMA_VERSION, "cameras": capabilities.redact(cameras)},
+        prefix=".twin-", logger=logger, failure="digital twin state save failed",
+        exc_text=lambda exc: type(exc).__name__, newline=True, sort_keys=True,
+        separators=(",", ":"), allow_nan=False)
 
 
 def load_state(path, logger=None):

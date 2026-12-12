@@ -16,9 +16,9 @@ from __future__ import annotations
 import json
 import math
 import os
-import tempfile
 
 from . import batterywatch, health
+from .atomicjson import write_json_atomic
 
 SCHEMA_VERSION = 1
 # Hub retries and SD follow-ups both expire after ten minutes; an hour-old file can
@@ -122,30 +122,10 @@ def snapshot(state, logger=None):
 
 def save(path, data, now, logger=None):
     """Atomically write ``data`` (a :func:`snapshot`) with mode 0600. Returns success."""
-    temp = None
-    try:
-        directory = os.path.dirname(os.path.abspath(path))
-        os.makedirs(directory, mode=0o700, exist_ok=True)
-        fd, temp = tempfile.mkstemp(prefix=".runtime-", dir=directory, text=True)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"version": SCHEMA_VERSION, "saved_at": now, **data}, fh,
-                      sort_keys=True)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temp, path)
-        temp = None
-        return True
-    except (OSError, TypeError, ValueError) as exc:
-        if logger is not None:
-            logger.warning("runtime state save failed: %s", exc)
-        return False
-    finally:
-        if temp is not None:
-            try:
-                os.unlink(temp)
-            except OSError:
-                pass
+    return write_json_atomic(
+        path, lambda: {"version": SCHEMA_VERSION, "saved_at": now, **data},
+        prefix=".runtime-", logger=logger, failure="runtime state save failed",
+        sort_keys=True)
 
 
 def save_if_changed(state, now, logger=None):
