@@ -296,15 +296,14 @@ def test_loop_step_runs_the_hubpoll_pass():
     calls = []
 
     daemon.loop_step(
-        app, {}, state, now=1000, secrets=_hub_secrets(), last_control=1000,
+        app,
+        {},
+        state,
+        now=1000,
+        secrets=_hub_secrets(),
+        last_control=1000,
         control_interval=60,
-        run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None,
-        monitor=lambda *a, **k: None, drain=lambda *a, **k: None,
-        sample=lambda *a, **k: None, guard=lambda *a, **k: None,
-        inspect=lambda *a, **k: None, digest=lambda **k: None,
-        is_night=lambda: True,
-        hubpoll=lambda *a, **k: calls.append("hubpoll"),
-    )
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None, guard=lambda *a, **k: None, inspect=lambda *a, **k: None, digest=lambda **k: None, is_night=lambda: True, hubpoll=lambda *a, **k: calls.append("hubpoll")))
     assert calls == ["hubpoll"]
 
 

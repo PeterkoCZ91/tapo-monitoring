@@ -687,11 +687,14 @@ def test_loop_step_runs_sampler_every_tick(monkeypatch):
     app = _sampler_app()
     calls = []
     daemon.loop_step(
-        app, {}, daemon.MonitorState(), now=1000, secrets={},
-        last_control=1000, control_interval=60,
-        run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None,
-        monitor=lambda *a, **k: None, drain=lambda *a, **k: None,
-        sample=lambda *a, **k: calls.append(k["now"]))
+        app,
+        {},
+        daemon.MonitorState(),
+        now=1000,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: calls.append(k["now"])))
     assert calls == [1000]
 
 
@@ -699,13 +702,15 @@ def test_loop_step_runs_review_digest_every_tick():
     app = _sampler_app()
     calls = []
     daemon.loop_step(
-        app, {}, daemon.MonitorState(), now=1000, secrets={"telegram_token": "t"},
-        last_control=1000, control_interval=60,
-        run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None,
-        monitor=lambda *a, **k: None, drain=lambda *a, **k: None,
-        sample=lambda *a, **k: None,
-        digest=lambda *, now, secrets, app=None, state=None: calls.append(
-            (now, secrets["telegram_token"], app is not None, state is not None)))
+        app,
+        {},
+        daemon.MonitorState(),
+        now=1000,
+        secrets={"telegram_token": "t"},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None, digest=lambda *, now, secrets, app=None, state=None: calls.append(
+            (now, secrets["telegram_token"], app is not None, state is not None))))
     # app and state travel with it now: the digest carries the fleet snapshot
     assert calls == [(1000, "t", True, True)]
 
@@ -903,9 +908,14 @@ def test_expired_hold_rescued_when_recall_follows_in_same_loop_step(monkeypatch,
         pass
 
     daemon.loop_step(
-        app, {}, state, now=1100, secrets={}, last_control=1100,
-        control_interval=60, monitor=hold, sample=noop, drain=noop,
-        hubpoll=noop, guard=recall, digest=noop, is_night=lambda: True)
+        app,
+        {},
+        state,
+        now=1100,
+        secrets={},
+        last_control=1100,
+        control_interval=60,
+        hooks=daemon.LoopHooks(monitor=hold, sample=noop, drain=noop, hubpoll=noop, guard=recall, digest=noop, is_night=lambda: True))
     assert order == ["hold", "recall"]
     assert group["hold_at"] == state.pan_limit_recall_at["a"]
     with caplog.at_level("INFO", logger="tapo_monitor.monitor"):

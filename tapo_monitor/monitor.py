@@ -12,6 +12,7 @@ import logging
 import shlex
 import time as _time
 import weakref
+from dataclasses import dataclass
 from datetime import datetime
 
 from . import camera, detection, enrich, logsafe, notify, scheduling, sentlog, snapshot
@@ -593,44 +594,249 @@ def _defer_empty_person_frame(cfg, event, etype, s, *, score, defer, burst_sent,
     _observe(observe, event, etype, True)
 
 
-def _send_live_alert(cam, cfg, event, etype, image, s, description, *, score, defer, observe,
-                     on_alert, send_alert, face_names, time_str, telegram_token,
-                     telegram_chat):
+@dataclass(frozen=True)
+class RunContext:
+    """The injected collaborators and flags of one :func:`run_monitor` poll.
+
+    Built once at the top of ``run_monitor`` from its keyword arguments (see its
+    docstring for what each callable means) and passed to the per-event helpers.
+    """
+
+    now: object
+    groq_key: object
+    telegram_token: object
+    telegram_chat: object
+    snapshot: object
+    time_str: object
+    vision: object = None
+    can_alert: object = None
+    on_alert: object = None
+    face_names: object = None
+    ignore_known: bool = False
+    defer: object = None
+    score: object = None
+    observe: object = None
+    media_observe: object = None
+    corroborate: object = None
+    burst_sent: object = None
+    open_burst: object = None
+    send_alert: object = None
+    scene_alert: object = None
+    hold_archive: object = None
+    trigger_whitelamp: object = camera.trigger_whitelamp
+    event_seen: object = None
+    hold_unscored: bool = False
+    lamp_veto: object = None
+
+
+def _send_live_alert(cam, cfg, ctx, event, etype, image, s, description):
     """Caption and send the live frame; hand it to the SD follow-up if delivery fails."""
-    label = enrich.face_label(face_ids(event), face_names)
+    label = enrich.face_label(face_ids(event), ctx.face_names)
     light = (camera.whitelamp_seen(cam, cfg.name, event.get("start_time"),
                                    force_time=cfg.whitelamp_force_time)
              if cfg.enrich.light_status else None)
     caption = notify.build_caption(
-        TYPE_EMOJI.get(etype, "👁"), time_str(event),
+        TYPE_EMOJI.get(etype, "👁"), ctx.time_str(event),
         description=description or None, detail=label or None, score=s,
         light=light, lens=album_lens(image), camera=notify.caption_camera(cfg),
     )
     incident = incident_id(cfg.name, event)
-    ok = (send_alert(image, caption, s, incident=incident, send_path="live",
-                     etype=etype)
-          if send_alert is not None
-          else notify.send_photo(telegram_token, telegram_chat, image, caption,
+    threshold = cfg.scorer.threshold if ctx.score is not None else None
+    ok = (ctx.send_alert(image, caption, s, incident=incident, send_path="live",
+                         etype=etype)
+          if ctx.send_alert is not None
+          else notify.send_photo(ctx.telegram_token, ctx.telegram_chat, image, caption,
                                  incident=incident, send_path="live"))
-    audit_event(cfg, event, etype, "live", "send", score=s,
-                threshold=cfg.scorer.threshold if score is not None else None,
+    audit_event(cfg, event, etype, "live", "send", score=s, threshold=threshold,
                 telegram=ok)
     if ok:
         log.info("alert %s sent (faces=%r, desc=%r)", etype, label, description)
-        _on_alert(on_alert, etype, event, s,
-                  cfg.scorer.threshold if score is not None else None)
-        _observe(observe, event, etype, True, delivered=True)
+        _on_alert(ctx.on_alert, etype, event, s, threshold)
+        _observe(ctx.observe, event, etype, True, delivered=True)
     else:
         # The event watermark has already advanced, so the live poll cannot
         # simply see this event again. Hand it to an available SD follow-up;
         # otherwise report it unsent so the sampler can keep the group open.
-        if defer is not None:
+        if ctx.defer is not None:
             log.warning("alert %s Telegram delivery failed; SD retry queued", etype)
-            defer(event, etype, False)
-            _observe(observe, event, etype, True)
+            ctx.defer(event, etype, False)
+            _observe(ctx.observe, event, etype, True)
         else:
             log.warning("alert %s Telegram delivery failed", etype)
-            _observe(observe, event, etype, False)
+            _observe(ctx.observe, event, etype, False)
+
+
+def _score_frame(cfg, ctx, event, etype, image, defer_motion):
+    """Judge a live frame. Returns ``(s, description, empty, too_small)``, or None when
+    the unscored frame was already handled (held at night)."""
+    description = ""
+    s = None
+    too_small = False
+    if ctx.score is not None:
+        # Local scorer is the arbiter; Groq no longer decides anything.
+        s = ctx.score(image)
+        if s is None and ctx.hold_unscored:
+            _hold_unscored(cfg, event, etype, image, defer=ctx.defer,
+                           can_defer=etype != "motion" or defer_motion,
+                           on_alert=ctx.on_alert, observe=ctx.observe)
+            return None
+        if s is None:
+            # Scorer unreachable: raw passthrough — degraded means spam,
+            # never a silent miss.
+            log.warning("scorer unavailable; passing %s frame through", etype)
+            audit_event(cfg, event, etype, "live", "scorer_unavailable")
+            empty = False
+        else:
+            empty = s < cfg.scorer.threshold
+            if (not empty and etype == "person"
+                    and getattr(cfg, "min_person_height", None)):
+                height = person_box_height_fraction(
+                    ctx.score, image, lambda: snapshot_module.image_size(image))
+                if height is not None and height < cfg.min_person_height:
+                    log.info("defer %s: person too small (%.2f < %.2f of frame)",
+                             etype, height, cfg.min_person_height)
+                    empty = True
+                    too_small = True
+    elif cfg.enrich.groq:
+        description = enrich.groq_describe(ctx.groq_key, image, **(ctx.vision or {}))
+        empty = notify.is_empty_scene(description)
+    else:
+        # Groq disabled = raw mode: there is no arbiter to declare a scene
+        # empty, so nothing is — every live frame goes straight out.
+        empty = False
+    return s, description, empty, too_small
+
+
+def _route_frame(cfg, ctx, event, etype, image, s, empty, too_small, cooled_open,
+                 defer_motion):
+    """Apply the cooldown / defer / corroboration gates to a scored frame.
+
+    Returns the final ``empty`` verdict, or None when the event was fully handled."""
+    threshold = cfg.scorer.threshold
+    if cooled_open and (s is None or s < threshold):
+        # Not a person photo (or the scorer could not tell): the cooldown the
+        # defer armed holds, as it does with keep_sampling_on_defer off.
+        log.info("skip %s: cooldown active (open burst, no person in frame)", etype)
+        audit_event(cfg, event, etype, "live", "cooldown", score=s,
+                    threshold=threshold if s is not None else None,
+                    reason="open_burst_no_person")
+        _observe(ctx.observe, event, etype, False)
+        return None
+    if cooled_open:
+        log.info("cooldown override %s: person in frame, follow-up still queued", etype)
+    if etype == "tamper":
+        # Tamper events indicate camera blinding or covering; visual person scorer must not drop them.
+        empty = False
+    if etype == "motion" and empty and defer_motion:
+        # This has to come before the corroborate gate. `empty` is
+        # `score < scorer.threshold` and the gate is handed that same threshold as
+        # its confirm level, so every frame that qualifies for a recorder look was
+        # dropped one branch earlier and the look never happened. That is the case
+        # it exists for: a live frame can score 0.05 on a subject the recording
+        # shows at 0.83.
+        log.info("defer %s: live empty, SD follow-up queued", etype)
+        ctx.defer(event, etype, False)
+        audit_event(cfg, event, etype, "live", "defer", score=s,
+                    threshold=threshold if ctx.score is not None else None,
+                    reason=("too_far" if too_small else
+                            "below_threshold" if ctx.score is not None else "empty"))
+        # Deliberately not "sent": the recorder look is extra evidence, not a
+        # replacement, so the live sampler keeps working this burst instead of
+        # standing down for a look that may find nothing. Both cannot reach the
+        # phone - process_pending_sd asks the alert gate before it sends.
+        _observe(ctx.observe, event, etype, False)
+        return None
+    if etype == "motion" and s is not None and ctx.corroborate is not None:
+        # Do not alert on a single marginal motion frame — an empty IR scene can
+        # hallucinate a person once and not on the next, while a real subject
+        # persists across the sampler window. PIR means the motion was physically
+        # near, but it is not visual person confirmation and must not bypass this
+        # gate. Camera-confirmed person events keep the immediate path above.
+        if _corroborate_motion(cfg, event, etype, image, s, corroborate=ctx.corroborate,
+                               hold_archive=ctx.hold_archive, observe=ctx.observe):
+            return None
+        empty = False   # verdict == "send": fall through to the send block
+    if etype == "motion":
+        if empty:
+            # defer_motion was handled above, before the corroborate gate.
+            _drop_empty_motion(cfg, event, etype, image, s, score=ctx.score,
+                               observe=ctx.observe)
+            return None
+    elif empty and ctx.defer is not None:
+        _defer_empty_person_frame(cfg, event, etype, s, score=ctx.score, defer=ctx.defer,
+                                  burst_sent=ctx.burst_sent, on_alert=ctx.on_alert,
+                                  observe=ctx.observe)
+        return None
+    return empty
+
+
+def _process_event(cam, cfg, ctx, event, etype):
+    """Run one alertable detection through grab, score, gates and send."""
+    audit_event(cfg, event, etype, "getevents", "detect")
+    mqtt_bridge.note_detect(cfg.name)       # no-op unless the mqtt: block is set
+    _light_trigger(cam, cfg, event, etype, now=ctx.now, lamp_veto=ctx.lamp_veto,
+                   trigger_whitelamp=ctx.trigger_whitelamp)
+    event_flags = detection.event_flags(event)
+    defer_motion = (
+        etype == "motion"
+        and ctx.defer is not None
+        and (
+            # A local recorder is the configured alert-media source. Let it
+            # inspect bare motion too; the recorder path still sends only a
+            # frame that clears the normal scorer threshold.
+            cfg.snapshot_source == "recording"
+            or (cfg.sd_motion and event_flags["pir"])
+        )
+    )
+    if ctx.ignore_known and etype != "motion" and has_known_face(event, ctx.face_names):
+        label = enrich.face_label(face_ids(event), ctx.face_names)
+        log.info("skip %s: known face present (ignored: %s)", etype, label)
+        audit_event(cfg, event, etype, "live", "ignore_known", reason="known_face")
+        return
+    stop, cooled_open = _cooldown_gate(cfg, event, etype, can_alert=ctx.can_alert,
+                                       open_burst=ctx.open_burst,
+                                       face_names=ctx.face_names,
+                                       scene_alert=ctx.scene_alert)
+    if stop:
+        return
+    image = ctx.snapshot(cam, event)
+    if not image:
+        # RTSP capture on a slow Pi (e.g. Pi Zero) fails transiently — one retry
+        # catches most of those so a confirmed person isn't lost to a single hiccup.
+        image = ctx.snapshot(cam, event)
+    _health_observe(ctx.media_observe, image is not None)
+    if not image:
+        _snapshot_failed(cfg, event, etype, defer=ctx.defer, defer_motion=defer_motion,
+                         on_alert=ctx.on_alert, observe=ctx.observe)
+        return
+    try:
+        scored = _score_frame(cfg, ctx, event, etype, image, defer_motion)
+        if scored is None:
+            return
+        s, description, empty, too_small = scored
+        if vehicle_verdict(cfg, s):
+            _vehicle_side_alert(cfg, event, image, s, can_alert=ctx.can_alert,
+                                on_alert=ctx.on_alert, send_alert=ctx.send_alert,
+                                time_str=ctx.time_str, telegram_token=ctx.telegram_token,
+                                telegram_chat=ctx.telegram_chat)
+        empty = _route_frame(cfg, ctx, event, etype, image, s, empty, too_small,
+                             cooled_open, defer_motion)
+        if empty is None:
+            return
+        if empty and etype != "motion":
+            # No SD path (sd_snapshot off): keep the always-send safety net — a
+            # confirmed person still goes out on a stale/empty frame so we never
+            # miss one; just drop the misleading (empty) caption.
+            description = ""
+        if ctx.score is not None and cfg.enrich.groq and not description:
+            # Caption-only Groq for an already-approved frame; the empty marker
+            # would be a misleading caption, not a veto.
+            description = enrich.groq_describe(ctx.groq_key, image, **(ctx.vision or {}))
+            if notify.is_empty_scene(description):
+                description = ""
+        _send_live_alert(cam, cfg, ctx, event, etype, image, s, description)
+    finally:
+        _safe_unlink(image)
 
 
 def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_chat,
@@ -715,161 +921,18 @@ def run_monitor(cam, cfg, last_seen, *, now, groq_key, telegram_token, telegram_
         profile=getattr(cfg, "event_profile", None), event_seen=event_seen)
     if mute:
         return watermark          # outside window: drain silently, no grab/score/alert
-    def _process(event, etype):
-        audit_event(cfg, event, etype, "getevents", "detect")
-        mqtt_bridge.note_detect(cfg.name)       # no-op unless the mqtt: block is set
-        _light_trigger(cam, cfg, event, etype, now=now, lamp_veto=lamp_veto,
-                       trigger_whitelamp=trigger_whitelamp)
-        event_flags = detection.event_flags(event)
-        defer_motion = (
-            etype == "motion"
-            and defer is not None
-            and (
-                # A local recorder is the configured alert-media source. Let it
-                # inspect bare motion too; the recorder path still sends only a
-                # frame that clears the normal scorer threshold.
-                cfg.snapshot_source == "recording"
-                or (cfg.sd_motion and event_flags["pir"])
-            )
-        )
-        if ignore_known and etype != "motion" and has_known_face(event, face_names):
-            label = enrich.face_label(face_ids(event), face_names)
-            log.info("skip %s: known face present (ignored: %s)", etype, label)
-            audit_event(cfg, event, etype, "live", "ignore_known", reason="known_face")
-            return
-        stop, cooled_open = _cooldown_gate(cfg, event, etype, can_alert=can_alert,
-                                           open_burst=open_burst, face_names=face_names,
-                                           scene_alert=scene_alert)
-        if stop:
-            return
-        image = snapshot(cam, event)
-        if not image:
-            # RTSP capture on a slow Pi (e.g. Pi Zero) fails transiently — one retry
-            # catches most of those so a confirmed person isn't lost to a single hiccup.
-            image = snapshot(cam, event)
-        _health_observe(media_observe, image is not None)
-        if not image:
-            _snapshot_failed(cfg, event, etype, defer=defer, defer_motion=defer_motion,
-                             on_alert=on_alert, observe=observe)
-            return
-        try:
-            description = ""
-            s = None
-            too_small = False
-            if score is not None:
-                # Local scorer is the arbiter; Groq no longer decides anything.
-                s = score(image)
-                if s is None and hold_unscored:
-                    _hold_unscored(cfg, event, etype, image, defer=defer,
-                                   can_defer=etype != "motion" or defer_motion,
-                                   on_alert=on_alert, observe=observe)
-                    return
-                if s is None:
-                    # Scorer unreachable: raw passthrough — degraded means spam,
-                    # never a silent miss.
-                    log.warning("scorer unavailable; passing %s frame through", etype)
-                    audit_event(cfg, event, etype, "live", "scorer_unavailable")
-                    empty = False
-                else:
-                    empty = s < cfg.scorer.threshold
-                    if (not empty and etype == "person"
-                            and getattr(cfg, "min_person_height", None)):
-                        height = person_box_height_fraction(
-                            score, image, lambda: snapshot_module.image_size(image))
-                        if height is not None and height < cfg.min_person_height:
-                            log.info("defer %s: person too small (%.2f < %.2f of frame)",
-                                     etype, height, cfg.min_person_height)
-                            empty = True
-                            too_small = True
-            elif cfg.enrich.groq:
-                description = enrich.groq_describe(groq_key, image, **(vision or {}))
-                empty = notify.is_empty_scene(description)
-            else:
-                # Groq disabled = raw mode: there is no arbiter to declare a scene
-                # empty, so nothing is — every live frame goes straight out.
-                empty = False
-            if vehicle_verdict(cfg, s):
-                _vehicle_side_alert(cfg, event, image, s, can_alert=can_alert,
-                                    on_alert=on_alert, send_alert=send_alert,
-                                    time_str=time_str, telegram_token=telegram_token,
-                                    telegram_chat=telegram_chat)
-            if cooled_open and (s is None or s < cfg.scorer.threshold):
-                # Not a person photo (or the scorer could not tell): the cooldown the
-                # defer armed holds, as it does with keep_sampling_on_defer off.
-                log.info("skip %s: cooldown active (open burst, no person in frame)", etype)
-                audit_event(cfg, event, etype, "live", "cooldown", score=s,
-                            threshold=cfg.scorer.threshold if s is not None else None,
-                            reason="open_burst_no_person")
-                _observe(observe, event, etype, False)
-                return
-            if cooled_open:
-                log.info("cooldown override %s: person in frame, follow-up still queued",
-                         etype)
-            if etype == "tamper":
-                # Tamper events indicate camera blinding or covering; visual person scorer must not drop them.
-                empty = False
-            if etype == "motion" and empty and defer_motion:
-                # This has to come before the corroborate gate. `empty` is
-                # `score < scorer.threshold` and the gate is handed that same threshold as
-                # its confirm level, so every frame that qualifies for a recorder look was
-                # dropped one branch earlier and the look never happened. That is the case
-                # it exists for: a live frame can score 0.05 on a subject the recording
-                # shows at 0.83.
-                log.info("defer %s: live empty, SD follow-up queued", etype)
-                defer(event, etype, False)
-                audit_event(cfg, event, etype, "live", "defer", score=s,
-                            threshold=cfg.scorer.threshold if score is not None else None,
-                            reason=("too_far" if too_small else
-                                    "below_threshold" if score is not None else "empty"))
-                # Deliberately not "sent": the recorder look is extra evidence, not a
-                # replacement, so the live sampler keeps working this burst instead of
-                # standing down for a look that may find nothing. Both cannot reach the
-                # phone - process_pending_sd asks the alert gate before it sends.
-                _observe(observe, event, etype, False)
-                return
-            if etype == "motion" and s is not None and corroborate is not None:
-                # Do not alert on a single marginal motion frame — an empty IR scene can
-                # hallucinate a person once and not on the next, while a real subject
-                # persists across the sampler window. PIR means the motion was physically
-                # near, but it is not visual person confirmation and must not bypass this
-                # gate. Camera-confirmed person events keep the immediate path above.
-                if _corroborate_motion(cfg, event, etype, image, s, corroborate=corroborate,
-                                       hold_archive=hold_archive, observe=observe):
-                    return
-                empty = False   # verdict == "send": fall through to the send block
-            if etype == "motion":
-                if empty:
-                    # defer_motion was handled above, before the corroborate gate.
-                    _drop_empty_motion(cfg, event, etype, image, s, score=score,
-                                       observe=observe)
-                    return
-            elif empty and defer is not None:
-                _defer_empty_person_frame(cfg, event, etype, s, score=score, defer=defer,
-                                          burst_sent=burst_sent, on_alert=on_alert,
-                                          observe=observe)
-                return
-            elif empty:
-                # No SD path (sd_snapshot off): keep the always-send safety net — a
-                # confirmed person still goes out on a stale/empty frame so we never
-                # miss one; just drop the misleading (empty) caption.
-                description = ""
-            if score is not None and cfg.enrich.groq and not description:
-                # Caption-only Groq for an already-approved frame; the empty marker
-                # would be a misleading caption, not a veto.
-                description = enrich.groq_describe(groq_key, image, **(vision or {}))
-                if notify.is_empty_scene(description):
-                    description = ""
-            _send_live_alert(cam, cfg, event, etype, image, s, description, score=score,
-                             defer=defer, observe=observe, on_alert=on_alert,
-                             send_alert=send_alert, face_names=face_names,
-                             time_str=time_str, telegram_token=telegram_token,
-                             telegram_chat=telegram_chat)
-        finally:
-            _safe_unlink(image)
-
+    ctx = RunContext(
+        now=now, groq_key=groq_key, telegram_token=telegram_token,
+        telegram_chat=telegram_chat, snapshot=snapshot, time_str=time_str, vision=vision,
+        can_alert=can_alert, on_alert=on_alert, face_names=face_names,
+        ignore_known=ignore_known, defer=defer, score=score, observe=observe,
+        media_observe=media_observe, corroborate=corroborate, burst_sent=burst_sent,
+        open_burst=open_burst, send_alert=send_alert, scene_alert=scene_alert,
+        hold_archive=hold_archive, trigger_whitelamp=trigger_whitelamp,
+        event_seen=event_seen, hold_unscored=hold_unscored, lamp_veto=lamp_veto)
     for event, etype in alertable:
         try:
-            _process(event, etype)
+            _process_event(cam, cfg, ctx, event, etype)
         except Exception as exc:  # noqa: BLE001 - one bad event must not kill the poll loop; logged and retried
             # The daemon only advances its watermark when run_monitor returns, so the
             # error must not escape (events that already alerted would replay). But a

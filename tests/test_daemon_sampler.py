@@ -217,12 +217,14 @@ def test_loop_step_persists_event_watermark_after_monitor(monkeypatch, tmp_path)
         state.last_seen["a"] = 1234
 
     daemon.loop_step(
-        app, {}, state, now=1000, secrets={}, last_control=1000, control_interval=60,
-        run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None,
-        monitor=monitor, drain=lambda *a, **k: None, sample=lambda *a, **k: None,
-        guard=lambda *a, **k: None, inspect=lambda *a, **k: None,
-        digest=lambda *a, **k: None,
-    )
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None, monitor=monitor, drain=lambda *a, **k: None, sample=lambda *a, **k: None, guard=lambda *a, **k: None, inspect=lambda *a, **k: None, digest=lambda *a, **k: None))
 
     assert saved and saved[-1]["last_seen"] == {"a": 1234}
 

@@ -63,12 +63,16 @@ class _Recorder:
 
     def drain(self, box, now=T0, *, score_for=None, threshold=0.5, busy=frozenset(),
               probe=lambda: True):
-        return outbox.drain(box, now=now, known_cameras={"yard", "gate"},
-                            send_text=self.send_text, send_photo=self.send_photo,
-                            archive_review=self.archive_review,
-                            score_for=score_for or (lambda camera: None),
-                            threshold_for=lambda camera, ts: threshold,
-                            probe=probe, busy=busy)
+        return outbox.drain(box, self.hooks(score_for=score_for, threshold=threshold,
+                                            probe=probe),
+                            now=now, known_cameras={"yard", "gate"}, busy=busy)
+
+    def hooks(self, *, score_for=None, threshold=0.5, probe=lambda: True):
+        return outbox.DrainHooks(
+            send_text=self.send_text, send_photo=self.send_photo,
+            archive_review=self.archive_review,
+            score_for=score_for or (lambda camera: None),
+            threshold_for=lambda camera, ts: threshold, probe=probe)
 
 
 # ── config ───────────────────────────────────────────────────────────────────
@@ -447,11 +451,14 @@ def test_tick_runs_the_outbox_after_the_sd_drain():
     state = daemon.MonitorState()
     noop = lambda *a, **k: None  # noqa: E731
     daemon.loop_step(
-        app, {}, state, now=T0, secrets=SECRETS, last_control=T0, control_interval=60,
-        monitor=noop, hubpoll=noop, sample=noop, guard=noop, digest=noop,
-        drain=lambda *a, **k: order.append("sd"),
-        late=lambda *a, **k: order.append("outbox"),
-        is_night=lambda: False)
+        app,
+        {},
+        state,
+        now=T0,
+        secrets=SECRETS,
+        last_control=T0,
+        control_interval=60,
+        hooks=daemon.LoopHooks(monitor=noop, hubpoll=noop, sample=noop, guard=noop, digest=noop, drain=lambda *a, **k: order.append("sd"), late=lambda *a, **k: order.append("outbox"), is_night=lambda: False))
     assert order == ["sd", "outbox"]
 
 
@@ -483,10 +490,7 @@ def test_the_drain_sends_at_most_a_few_photos_per_tick_and_continues(tmp_path):
     for i in range(5):
         _capture(box, tmp_path, int(T0 - 3600) + i * 60)
     rec = _Recorder()
-    report = outbox.drain(
-        box, now=T0, known_cameras={"yard"}, send_text=rec.send_text,
-        send_photo=rec.send_photo, archive_review=rec.archive_review,
-        score_for=lambda c: None, threshold_for=lambda c, ts: 0.5, probe=lambda: True)
+    report = outbox.drain(box, rec.hooks(), now=T0, known_cameras={"yard"})
     assert report["sent"] == 3 and report["budget"] is True
     assert [c[0] for c in rec.calls] == ["text", "photo", "photo", "photo"]
     rec2 = _Recorder()
@@ -520,10 +524,8 @@ def test_the_wall_clock_budget_stops_a_slow_drain(tmp_path):
         _capture(box, tmp_path, int(T0 - 3600) + i * 60)
     ticks = iter(range(0, 1000, 6))               # every clock read is 6 s later
     rec = _Recorder()
-    report = outbox.drain(box, now=T0, known_cameras={"yard"}, send_text=rec.send_text,
-                          send_photo=rec.send_photo, archive_review=rec.archive_review,
-                          score_for=lambda c: None, threshold_for=lambda c, ts: 0.5,
-                          probe=lambda: True, clock=lambda: next(ticks))
+    report = outbox.drain(box, rec.hooks(), now=T0, known_cameras={"yard"},
+                          clock=lambda: next(ticks))
     assert report["budget"] and report["sent"] < 3
 
 
@@ -858,10 +860,10 @@ def test_drain_keeps_an_in_flight_frame_during_same_incident_replacement(tmp_pat
         with open(entry.image, "rb") as fh:
             seen.append(fh.read())
         return True
-    outbox.drain(box, now=T0, known_cameras={"yard"}, send_text=send_text,
-                 send_photo=send_photo, archive_review=lambda *a: None,
-                 score_for=lambda camera: None, threshold_for=lambda *a: 0.5,
-                 probe=lambda: True)
+    hooks = outbox.DrainHooks(
+        send_text=send_text, send_photo=send_photo, archive_review=lambda *a: None,
+        score_for=lambda camera: None, threshold_for=lambda *a: 0.5, probe=lambda: True)
+    outbox.drain(box, hooks, now=T0, known_cameras={"yard"})
     assert seen == [b"\xff\xd8JPEG"]
     assert box.entries() == []
 
@@ -994,3 +996,13 @@ def test_english_summary_singular_and_not_sent():
     assert "1 undelivered event, 1 with a person" in text and "Sending 1 delayed person photo:" in text
     text = outbox.summary_text("yard", one * 7, 0, 0, T0, review_enabled=False)
     assert "+7 more not sent" in text and "review" not in text
+
+
+def test_drain_limits_cap_sends_per_call(tmp_path):
+    box = _box(tmp_path)
+    for i in range(3):
+        _capture(box, tmp_path, int(T0 - 3600) + i * 60)
+    rec = _Recorder()
+    report = outbox.drain(box, rec.hooks(), now=T0, known_cameras={"yard"},
+                          limits=outbox.DrainLimits(max_sends=1))
+    assert report["sent"] == 1 and report["budget"] is True

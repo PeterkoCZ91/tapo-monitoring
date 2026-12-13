@@ -120,6 +120,29 @@ def _diag_text(diag):
     return f" (attempts={diag.get('attempts', 0)} errors={errors} rpc={diag.get('elapsed_s', 0)}s)"
 
 
+@dataclass(frozen=True)
+class GuardTiming:
+    """Polling, Stop-repeat, cooldown and stability settings of a ``StopGuard``."""
+
+    poll_interval: float = 0.15
+    stale_after: float = 1.0
+    stop_interval: float = 0.15
+    cooldown: float = 2.0
+    stable_samples: int = 2
+    retry_interval: float = 1.0
+    stable_tolerance: float = 0.002
+    reverify_interval: float = _REVERIFY_EVERY
+
+
+@dataclass(frozen=True)
+class GuardRecovery:
+    """Optional bounded recall toward a safe preset after a trip."""
+
+    recover: object = None
+    interval: float = 5.0
+    attempts: int = 6
+
+
 class StopGuard:
     """Observe in one thread; native tracking OFF runs in at most one other thread.
 
@@ -134,12 +157,14 @@ class StopGuard:
     """
 
     def __init__(self, read_position, stop, disable_tracking, *, right_limit, margin,
-                 left_limit=None, poll_interval=0.15, stale_after=1.0,
-                 stop_interval=0.15, cooldown=2.0, stable_samples=2,
-                 retry_interval=1.0, stable_tolerance=0.002, suspended=None,
-                 clock=time.monotonic, wait=None, name="", recover=None,
-                 recover_interval=5.0, recover_attempts=6, reverify_interval=_REVERIFY_EVERY,
-                 stop_escalated=None):
+                 left_limit=None, timing=None, recovery=None, suspended=None,
+                 clock=time.monotonic, wait=None, name="", stop_escalated=None):
+        timing = timing or GuardTiming()
+        recovery = recovery or GuardRecovery()
+        poll_interval, stale_after = timing.poll_interval, timing.stale_after
+        stop_interval, cooldown = timing.stop_interval, timing.cooldown
+        stable_samples, retry_interval = timing.stable_samples, timing.retry_interval
+        stable_tolerance = timing.stable_tolerance
         values = (right_limit, margin, poll_interval, stale_after, stop_interval,
                   cooldown, retry_interval, stable_tolerance)
         if not all(math.isfinite(v) for v in values):
@@ -184,7 +209,7 @@ class StopGuard:
         # Set while a recall the guard permitted in this episode may still be moving
         # the lens toward its target, after the short acceleration permit has expired.
         self._recall_heading = False
-        self.reverify_interval = reverify_interval
+        self.reverify_interval = timing.reverify_interval
         self._last_verified = -math.inf
         self._read_failures = self._stop_failures = self._off_failures = 0
         self._loop_errors = self._loop_streak = 0
@@ -194,8 +219,8 @@ class StopGuard:
         self._loop_streak_log = _Streak()
         # Debug-only state: recent reads for the pre-trip context, the cause of the
         # last failed read, the last refused rearm and periodic read statistics.
-        self.recover, self.recover_interval = recover, recover_interval
-        self.recover_attempts = recover_attempts
+        self.recover, self.recover_interval = recovery.recover, recovery.interval
+        self.recover_attempts = recovery.attempts
         self._recover_thread = None
         self._last_recover = -math.inf
         self._recall_flags = threading.local()   # per-thread outcome of prepare_recovery

@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from tapo_monitor.stopguard import StopGuard
+from tapo_monitor.stopguard import GuardRecovery, GuardTiming, StopGuard
 
 
 class Clock:
@@ -204,7 +204,7 @@ def test_worker_close_has_bounded_join_even_when_off_callback_stalls():
         return True
 
     guard = StopGuard(lambda: 0.75, lambda: None, off, right_limit=0.8, margin=0.1,
-                      poll_interval=0.01).start()
+                      timing=GuardTiming(poll_interval=0.01)).start()
     try:
         assert entered.wait(1)
         started = time.monotonic()
@@ -219,8 +219,9 @@ def test_worker_close_has_bounded_join_even_when_off_callback_stalls():
 
 
 @pytest.mark.parametrize("kwargs", [{"margin": 0}, {"margin": float("nan")},
-                                    {"left_limit": 0.65}, {"stable_samples": 1},
-                                    {"poll_interval": 0}])
+                                    {"left_limit": 0.65},
+                                    {"timing": GuardTiming(stable_samples=1)},
+                                    {"timing": GuardTiming(poll_interval=0)}])
 def test_invalid_configuration_rejected(kwargs):
     defaults = dict(right_limit=0.8, margin=0.1)
     defaults.update(kwargs)
@@ -469,7 +470,7 @@ def test_episode_summary_counts_every_stop_failure_despite_deduplicated_warning(
             raise exc("lost")
 
     guard = StopGuard(lambda: next(poses), stop, lambda: True, name="cam",
-                      right_limit=0.8, margin=0.1, cooldown=0.5, clock=clock)
+                      right_limit=0.8, margin=0.1, timing=GuardTiming(cooldown=0.5), clock=clock)
     caplog.set_level("INFO", logger="tapo_monitor.stopguard")
     for _ in range(8):
         guard.poll_once()
@@ -502,7 +503,7 @@ def test_pose_loss_episode_without_motion_is_info_and_counts_reads(caplog):
         return value
 
     guard = StopGuard(read, lambda: None, lambda: True, right_limit=0.8, margin=0.1,
-                      cooldown=0.5, clock=clock)
+                      timing=GuardTiming(cooldown=0.5), clock=clock)
     caplog.set_level("INFO", logger="tapo_monitor.stopguard")
     for _ in range(7):
         guard.poll_once()
@@ -542,7 +543,7 @@ def test_episode_without_any_confirmed_stop_is_a_warning(caplog):
 
 def test_left_limit_peak_and_episodes_reset_after_rearm(caplog):
     guard, clock, _ = guard_for([-0.55, -0.65, 0.4, 0.4, 0.75, 0.4, 0.4],
-                                left_limit=-0.6, cooldown=0)
+                                left_limit=-0.6, timing=GuardTiming(cooldown=0))
     caplog.set_level("INFO", logger="tapo_monitor.stopguard")
     for _ in range(4):
         guard.poll_once()
@@ -748,8 +749,9 @@ def recovery_guard(positions, **kwargs):
     poses = iter(positions)
     homes = []
     guard = StopGuard(lambda: next(poses), lambda: None, lambda: True, right_limit=0.8,
-                      margin=0.1, clock=clock, recover=lambda: homes.append(clock.now) or True,
-                      **kwargs)
+                      margin=0.1, clock=clock, recovery=GuardRecovery(lambda: homes.append(clock.now) or True,
+                                             **kwargs),
+                      )
     return guard, clock, homes
 
 
@@ -803,7 +805,7 @@ def test_pose_loss_at_a_safe_position_never_triggers_a_recall():
 
 
 def test_recall_attempts_are_bounded_per_episode():
-    guard, clock, homes = recovery_guard([0.5, 0.5] + [0.85] * 40, recover_attempts=2)
+    guard, clock, homes = recovery_guard([0.5, 0.5] + [0.85] * 40, attempts=2)
     for _ in range(42):
         guard.poll_once()
         await_off(guard)
@@ -825,7 +827,8 @@ def permit_guard(positions, outcome=True, **kwargs):
         return permitted and outcome
 
     guard = StopGuard(lambda: next(poses), lambda: None, lambda: True, right_limit=0.8,
-                      margin=0.1, clock=clock, recover=recall, **kwargs)
+                      margin=0.1, clock=clock,
+                      recovery=GuardRecovery(recall, **kwargs))
     return guard, clock, calls
 
 
@@ -854,7 +857,7 @@ def poll_for(guard, clock, seconds, step=0.5):
 def test_recall_refused_for_unknown_direction_does_not_spend_the_attempt_budget():
     # Reads older than stale_after keep the direction unknown, so every recall is
     # refused before any motor command; these must not exhaust recover_attempts.
-    guard, clock, calls = permit_guard([0.5, 0.5] + [0.85] * 80, recover_attempts=2)
+    guard, clock, calls = permit_guard([0.5, 0.5] + [0.85] * 80, attempts=2)
     settle_latched(guard, clock)
     for _ in range(8):                      # every poll is 6 s after the previous one
         clock.advance(6)
@@ -887,7 +890,8 @@ def blocked_recall_guard(off_gate=None):
         return permitted
 
     guard = StopGuard(lambda: next(poses), lambda: None, disable, right_limit=0.8,
-                      margin=0.1, clock=clock, recover=recall)
+                      margin=0.1, clock=clock,
+                      recovery=GuardRecovery(recall))
     settle_latched(guard, clock)
     clock.advance(6)
     guard.poll_once()                       # starts the recall; it blocks before asking
@@ -937,7 +941,7 @@ def test_refused_recall_is_retried_after_a_short_gap_not_the_full_interval():
 
 def test_permitted_recalls_that_fail_still_consume_the_budget():
     guard, clock, calls = permit_guard([0.5, 0.5] + [0.85] * 200, outcome=False,
-                                       recover_attempts=2)
+                                       attempts=2)
     settle_latched(guard, clock)
     for _ in range(10):
         clock.advance(6)
@@ -1117,3 +1121,12 @@ def test_uncommanded_motion_never_runs_two_off_requests_at_once():
         release.set()
         await_off(guard)
     guard.close()
+
+
+def test_guard_option_defaults_match_the_documented_values():
+    guard = StopGuard(lambda: 0, lambda: None, lambda: True, right_limit=0.8, margin=0.1)
+    assert (guard.poll_interval, guard.stale_after, guard.stop_interval, guard.cooldown) == (
+        0.15, 1.0, 0.15, 2.0)
+    assert (guard.stable_samples, guard.retry_interval, guard.stable_tolerance) == (2, 1.0, 0.002)
+    assert (guard.recover, guard.recover_interval, guard.recover_attempts) == (None, 5.0, 6)
+    assert guard.reverify_interval == 30.0

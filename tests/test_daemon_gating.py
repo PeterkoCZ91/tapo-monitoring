@@ -336,14 +336,14 @@ def test_loop_step_passes_night_to_detection_passes():
     app = cfg.load_config_from_dict({"cameras": [{"name": "a", "host": "203.0.113.10"}]})
     seen = {}
     daemon.loop_step(
-        app, {}, daemon.MonitorState(), now=1000, secrets={},
-        last_control=1000, control_interval=60,
-        run_control=lambda *a, **k: {},
-        watchdog=lambda *a, **k: seen.__setitem__("wd", k.get("night")),
-        monitor=lambda *a, **k: seen.__setitem__("mon", k.get("night")),
-        drain=lambda *a, **k: seen.__setitem__("drain", k.get("night")),
-        sample=lambda *a, **k: seen.__setitem__("sample", k.get("night")),
-        is_night=lambda: True)
+        app,
+        {},
+        daemon.MonitorState(),
+        now=1000,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: seen.__setitem__("wd", k.get("night")), monitor=lambda *a, **k: seen.__setitem__("mon", k.get("night")), drain=lambda *a, **k: seen.__setitem__("drain", k.get("night")), sample=lambda *a, **k: seen.__setitem__("sample", k.get("night")), is_night=lambda: True))
     assert seen == {"mon": True, "sample": True, "drain": True}
 
 
@@ -519,18 +519,15 @@ def test_loop_step_preserves_control_plan_for_digital_twin():
     seen = []
 
     daemon.loop_step(
-        app, {}, state, now=100, secrets={}, last_control=None, control_interval=60,
-        run_control=lambda *args, **kwargs: {"a": plan},
-        watchdog=lambda *args, **kwargs: None,
-        monitor=lambda *args, **kwargs: None,
-        drain=lambda *args, **kwargs: None,
-        sample=lambda *args, **kwargs: None,
-        guard=lambda *args, **kwargs: None,
-        inspect=lambda app, clients, current, **kwargs:
-            seen.append(current.desired_plans["a"]),
-        connect_factory=lambda *args: None,
-        is_night=lambda: True,
-    )
+        app,
+        {},
+        state,
+        now=100,
+        secrets={},
+        last_control=None,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *args, **kwargs: {"a": plan}, watchdog=lambda *args, **kwargs: None, monitor=lambda *args, **kwargs: None, drain=lambda *args, **kwargs: None, sample=lambda *args, **kwargs: None, guard=lambda *args, **kwargs: None, inspect=lambda app, clients, current, **kwargs:
+            seen.append(current.desired_plans["a"]), connect_factory=lambda *args: None, is_night=lambda: True))
 
     assert seen == [plan]
 

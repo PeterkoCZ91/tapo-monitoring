@@ -877,14 +877,15 @@ def test_a_control_pass_closes_the_clients_it_replaces(monkeypatch):
     state = daemon.MonitorState()
     old = object()
     cam_clients = {"a": old}
-    daemon.loop_step(app, cam_clients, state, now=1000, secrets={}, last_control=0,
-                     control_interval=60, run_control=lambda *a, **k: {},
-                     watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None,
-                     drain=lambda *a, **k: None, sample=lambda *a, **k: None,
-                     guard=lambda *a, **k: None, inspect=lambda *a, **k: None,
-                     digest=lambda **k: None, hubpoll=lambda *a, **k: None,
-                     connect_factory=lambda *a, **k: (lambda c: (None, None)),
-                     is_night=lambda: False, privacy_notice=lambda *a, **k: None)
+    daemon.loop_step(
+        app,
+        cam_clients,
+        state,
+        now=1000,
+        secrets={},
+        last_control=0,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=lambda *a, **k: {}, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None, guard=lambda *a, **k: None, inspect=lambda *a, **k: None, digest=lambda **k: None, hubpoll=lambda *a, **k: None, connect_factory=lambda *a, **k: (lambda c: (None, None)), is_night=lambda: False, privacy_notice=lambda *a, **k: None))
     assert closed == [old] and cam_clients == {}
 
 

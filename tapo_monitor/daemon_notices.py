@@ -56,6 +56,7 @@ from .daemon_hub import (  # noqa: F401
     HUB_PENDING_TTL,
     HUB_RETRY_DELAY,
     HUB_RETRY_MAX_ATTEMPTS,
+    HubDelivery,
     _default_clip_frame,
     _default_hub_client,
     _default_hub_frame,
@@ -305,9 +306,10 @@ def _deliver_battery_job(app, cfg, state, job, *, now, secrets, night, score_for
                                         time_str=time_str, now=now)
     else:
         caption = _deliver_hub_frames(
-            cfg, state, clip, event, "motion", frames, {}, score=score,
-            can_alert=can_alert, on_alert=on_alert, secrets=secrets, time_str=time_str,
-            now=now, hold_unscored=holds_unscored(cfg, night), path="batterywake")
+            cfg, state, clip, event, "motion", frames, {},
+            HubDelivery(score=score, can_alert=can_alert, on_alert=on_alert, secrets=secrets,
+                        time_str=time_str, now=now, hold_unscored=holds_unscored(cfg, night),
+                        path="batterywake"))
     if not (caption and cfg.battery_wake.send_clip and job.clip and os.path.exists(job.clip)):
         return
     # Read straight after the photo: the id is per thread and the next send replaces it.

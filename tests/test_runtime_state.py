@@ -152,8 +152,14 @@ def test_loop_step_persists_runtime_state_when_it_changes(tmp_path):
                               "event": {"start_time": 1}, "due_at": 5})
 
     noop = lambda *a, **k: None  # noqa: E731
-    daemon.loop_step(app, {}, state, now=1000, secrets={}, last_control=1000,
-                     control_interval=60, monitor=queue_work, hubpoll=noop, sample=noop,
-                     drain=noop, guard=noop, digest=noop, is_night=lambda: True)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(monitor=queue_work, hubpoll=noop, sample=noop, drain=noop, guard=noop, digest=noop, is_night=lambda: True))
     saved = json.loads((tmp_path / "runtime.json").read_text())
     assert saved["pending_sd"][0]["camera"] == "a"

@@ -362,3 +362,13 @@ CAR = {"person": 0.0, "animal": 0.0, "vehicle": 0.8}
 def _run_vehicle_sd(app, state, fetch, sent, monkeypatch, now=1300):
     return _run_pending(app, state, {"a": object()}, now, fetch,
                         lambda cfg_: (lambda cam, ev: None), sent, monkeypatch)
+
+
+def loop_kw(**kw):
+    """Split flat collaborator kwargs into the ``hooks`` / ``workers`` of ``loop_step``."""
+    import dataclasses
+    worker_names = {f.name for f in dataclasses.fields(daemon.LoopWorkers)}
+    return {
+        "hooks": daemon.LoopHooks(**{k: v for k, v in kw.items() if k not in worker_names}),
+        "workers": daemon.LoopWorkers(**{k: v for k, v in kw.items() if k in worker_names}),
+    }

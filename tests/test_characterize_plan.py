@@ -97,3 +97,32 @@ def test_night_vision_mode_dual_lens_writes_only_drifted_lens():
     daemon.apply_plan(cam, _plan(night_vision_mode="ir"), repair_failures={},
                       camera="cam1", lenses=LENSES)
     assert [w for w in cam.writes if w[0] == "nvm"] == [("nvm", "ir", [2])]
+
+
+def test_single_lens_lamp_write_passes_only_the_planned_keywords():
+    class LampCam:
+        def __init__(self):
+            self.calls = []
+
+        def setWhitelampConfig(self, **kwargs):
+            self.calls.append(kwargs)
+
+    cam = LampCam()
+    daemon.apply_plan(cam, _plan(whitelamp_force_time=60, whitelamp_intensity=3),
+                      repair_failures={})
+    assert cam.calls == [{"forceTime": 60, "intensityLevel": 3}]
+
+
+def test_dual_lens_write_refusal_is_counted_under_the_setting_name(caplog):
+    class Refusing(LensCam):
+        def setVehicleDetection(self, *args, **kwargs):
+            raise RuntimeError("refused")
+
+    cam = Refusing()
+    lenses = dict(LENSES, vehicle={1: {"enabled": "on"}, 2: {"enabled": "on"}})
+    failures = {}
+    with caplog.at_level(logging.WARNING):
+        daemon.apply_plan(cam, _plan(), repair_failures=failures, camera="cam1",
+                          lenses=lenses)
+    assert failures["vehicle_detection"] == 1
+    assert "self-heal vehicle_detection refused by camera for lens" in caplog.text

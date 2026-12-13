@@ -10,6 +10,7 @@ import json
 import math
 import os
 import shutil
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import (
@@ -519,20 +520,36 @@ def _run_hubpoll_cameras(app, cam_clients, state, *, now, secrets, night, hub_fo
                                     extra=clip_extra)
                 continue
             _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra,
-                                score=score, can_alert=can_alert, on_alert=on_alert,
-                                secrets=secrets, time_str=time_str, now=now,
-                                hold_unscored=holds_unscored(cfg, night))
+                                HubDelivery(score=score, can_alert=can_alert,
+                                            on_alert=on_alert, secrets=secrets,
+                                            time_str=time_str, now=now,
+                                            hold_unscored=holds_unscored(cfg, night)))
 
 
-def _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra, *, score,
-                       can_alert, on_alert, secrets, time_str, now, hold_unscored=False,
-                       path="hubpoll"):
+@dataclass(frozen=True)
+class HubDelivery:
+    """Scoring, gating and send context shared by every frame of one hub clip."""
+
+    score: object
+    can_alert: object
+    on_alert: object
+    secrets: dict
+    time_str: object
+    now: float
+    hold_unscored: bool = False
+    path: str = "hubpoll"
+
+
+def _deliver_hub_frames(cfg, state, clip, event, etype, image, clip_extra, delivery):
     """Score, gate and send the frame(s) a hub clip produced; queue a failed send for retry.
 
     Shared by the inline path and the clip worker, so a clip decided on either is judged
     identically. ``image`` is one path or a list; every frame not queued for a retry is
     deleted on the way out. Returns the caption of the delivered photo, else None.
     """
+    score, can_alert, on_alert = delivery.score, delivery.can_alert, delivery.on_alert
+    secrets, time_str, now = delivery.secrets, delivery.time_str, delivery.now
+    hold_unscored, path = delivery.hold_unscored, delivery.path
     frames = image if isinstance(image, list) else [image]
     queued_image = None
     try:
@@ -647,9 +664,9 @@ def _finish_hub_clip(state, cfg, entry, frames, *, now, secrets, frame_for, scor
         return
     can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now)
     _deliver_hub_frames(cfg, state, clip, event, "motion", image, clip_extra,
-                        score=score_for(cfg), can_alert=can_alert, on_alert=on_alert,
-                        secrets=secrets, time_str=time_str, now=now,
-                        hold_unscored=holds_unscored(cfg, night))
+                        HubDelivery(score=score_for(cfg), can_alert=can_alert,
+                                    on_alert=on_alert, secrets=secrets, time_str=time_str,
+                                    now=now, hold_unscored=holds_unscored(cfg, night)))
 
 
 def process_hub_clip_queue(app, state, worker, *, now, secrets, frame_for, score_for,

@@ -254,10 +254,13 @@ def test_loop_step_hands_the_hub_worker_to_the_hub_pass_only_when_given():
     marker = object()
     for worker, expected in ((None, "absent"), (marker, marker)):
         daemon.loop_step(
-            app, {}, daemon.MonitorState(), now=1000, secrets=_hub_secrets(),
-            last_control=1000, control_interval=60, hubpoll=hubpoll, hub_worker=worker,
-            monitor=lambda *a, **k: None, drain=lambda *a, **k: None,
-            sample=lambda *a, **k: None, guard=lambda *a, **k: None,
-            digest=lambda **k: None, late=lambda *a, **k: None,
-            is_night=lambda: True)
+        app,
+        {},
+        daemon.MonitorState(),
+        now=1000,
+        secrets=_hub_secrets(),
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(hubpoll=hubpoll, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None, guard=lambda *a, **k: None, digest=lambda **k: None, late=lambda *a, **k: None, is_night=lambda: True),
+        workers=daemon.LoopWorkers(hub_worker=worker))
         assert seen[-1] is expected or seen[-1] == expected

@@ -155,9 +155,12 @@ class StopControl:
             lambda: ptzrpc.call(ptz, lambda: ptz.Stop(
                 {"ProfileToken": token, "PanTilt": True, "Zoom": True}),
                 adaptive=stop_budget),
-            self.disable_tracking, right_limit=right, left_limit=left, recover=self.recover_home,
-            margin=pl.stop_margin, poll_interval=pl.stop_poll_interval,
-            stop_interval=pl.stop_poll_interval, cooldown=pl.stop_cooldown,
+            self.disable_tracking, right_limit=right, left_limit=left,
+            recovery=stopguard.GuardRecovery(recover=self.recover_home),
+            margin=pl.stop_margin,
+            timing=stopguard.GuardTiming(poll_interval=pl.stop_poll_interval,
+                                         stop_interval=pl.stop_poll_interval,
+                                         cooldown=pl.stop_cooldown),
             suspended=self.suspended, name=self.cfg.name,
             stop_escalated=lambda: stop_budget.is_escalated)
         self.host = host

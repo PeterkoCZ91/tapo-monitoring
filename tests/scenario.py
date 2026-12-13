@@ -54,6 +54,7 @@ from tapo_monitor import (
     tracking,
     twin,
 )
+from tests._daemon_helpers import loop_kw
 
 START = 1_790_000_000.0          # a fixed epoch (2026-09) so captions/windows are stable
 PERSON_BIT = 524288              # events_1 bit 19: camera-confirmed AI person
@@ -462,7 +463,7 @@ class Scenario:
         self.last_control = daemon.loop_step(
             self.app, self.cam_clients, self.state, now=now, secrets=self.secrets,
             last_control=self.last_control, control_interval=self.control_interval,
-            **self.loop_kwargs())
+            **loop_kw(**self.loop_kwargs()))
         self.clock.advance(advance)
         return now
 

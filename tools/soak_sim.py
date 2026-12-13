@@ -398,7 +398,8 @@ class Soak:
                 raise RuntimeError(STALL_MESSAGE)
             injected = {k: v for k, v in sc.loop_kwargs().items()
                         if k not in ("sd_worker", "hub_worker")}
-            return real(app, cam_clients, state, **{**injected, **kwargs})
+            hooks = daemon.LoopHooks(**injected)
+            return real(app, cam_clients, state, **{"hooks": hooks, **kwargs})
         self.mp.setattr(daemon, "loop_step", loop_step)
 
     def _snapshot_for(self, cfg):

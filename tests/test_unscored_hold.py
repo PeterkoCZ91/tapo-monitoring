@@ -3,6 +3,7 @@
 import pytest
 
 from tapo_monitor import config, daemon, monitor
+from tapo_monitor.daemon_hub import HubDelivery
 from tests._daemon_helpers import patch_daemon
 
 HOST = "203.0.113.10"
@@ -191,7 +192,8 @@ def test_hub_clip_unscored_at_night_is_held(monkeypatch):
     patch_daemon(monkeypatch, "_safe_unlink", lambda p: None)
     daemon._deliver_hub_frames(cam, daemon.MonitorState(), {"start_time": 1000},
                                {"start_time": 1000}, "motion", "/tmp/h.jpg", {},
-                               score=lambda frame: None, can_alert=lambda *a: True,
-                               on_alert=lambda *a, **k: None, secrets={},
-                               time_str=lambda ev: "T", now=1100, hold_unscored=True)
+                               HubDelivery(
+                                   score=lambda frame: None, can_alert=lambda *a: True,
+                                   on_alert=lambda *a, **k: None, secrets={},
+                                   time_str=lambda ev: "T", now=1100, hold_unscored=True))
     assert sent == [] and archived and archived[0]["person"] is None

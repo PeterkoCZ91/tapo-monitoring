@@ -271,6 +271,12 @@ def _repair_allowed(policy, name):
     return bool(policy.auto_fix and name in policy.allowed_repairs)
 
 
+def _count_failure(failures, name):
+    """Count one refused self-heal under ``name`` (``None``: not counted)."""
+    if failures is not None:
+        failures[name] = failures.get(name, 0) + 1
+
+
 def _repair(name, call, failures):
     """Run one bounded repair, reporting a refusal instead of swallowing it.
 
@@ -284,8 +290,7 @@ def _repair(name, call, failures):
         call()
     except Exception as exc:  # noqa: BLE001 - a camera control failure must not stop polling
         log.warning("self-heal %s refused by camera: %s", name, logsafe.describe(exc))
-        if failures is not None:
-            failures[name] = failures.get(name, 0) + 1
+        _count_failure(failures, name)
         return False
     return True
 
@@ -307,8 +312,7 @@ def _apply_night_vision_mode(cam, mode, camera=None, failures=None):
     except Exception as exc:  # noqa: BLE001 - a camera control failure must not stop polling
         log.warning("self-heal night_vision_mode refused by camera: %s",
                     logsafe.describe(exc))
-        if failures is not None:
-            failures["night_vision_mode"] = failures.get("night_vision_mode", 0) + 1
+        _count_failure(failures, "night_vision_mode")
         return
     log.info("night vision mode %s -> %s%s", current, mode, f" on {camera}" if camera else "")
 
@@ -444,6 +448,16 @@ def _repair_tamper_detection(cam, plan, lenses, reliability_config, repair_failu
             _repair("tamper_detection", _tamper, repair_failures)
 
 
+def _whitelamp_kwargs(plan):
+    """The ``setWhitelampConfig`` keyword arguments the plan asks for."""
+    kwargs = {}
+    if plan.whitelamp_force_time is not None:
+        kwargs["forceTime"] = plan.whitelamp_force_time
+    if plan.whitelamp_intensity is not None:
+        kwargs["intensityLevel"] = plan.whitelamp_intensity
+    return kwargs
+
+
 def _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failures,
                             camera):
     """Re-assert the white lamp configuration, per lens on a dual-lens camera."""
@@ -468,23 +482,13 @@ def _repair_whitelamp_config(cam, plan, lenses, reliability_config, repair_failu
                 return drifted
 
             def _lamp_lenses(chn):
-                kwargs = {}
-                if plan.whitelamp_force_time is not None:
-                    kwargs["forceTime"] = plan.whitelamp_force_time
-                if plan.whitelamp_intensity is not None:
-                    kwargs["intensityLevel"] = plan.whitelamp_intensity
-                cam.setWhitelampConfig(chn_id=chn, **kwargs)
+                cam.setWhitelampConfig(chn_id=chn, **_whitelamp_kwargs(plan))
             _repair_lens_setting(cam, lenses, "whitelamp_config", _lamp_drifted,
                                  _lamp_lenses, repair_failures, camera)
     elif (plan.whitelamp_force_time is not None or plan.whitelamp_intensity is not None) and _repair_allowed(reliability_config, "whitelamp_config"):
         if hasattr(cam, "setWhitelampConfig"):
             def _wtl():
-                kwargs = {}
-                if plan.whitelamp_force_time is not None:
-                    kwargs["forceTime"] = plan.whitelamp_force_time
-                if plan.whitelamp_intensity is not None:
-                    kwargs["intensityLevel"] = plan.whitelamp_intensity
-                cam.setWhitelampConfig(**kwargs)
+                cam.setWhitelampConfig(**_whitelamp_kwargs(plan))
             lamp_expected = {}
             if plan.whitelamp_force_time is not None:
                 lamp_expected["wtl_force_time"] = plan.whitelamp_force_time
@@ -681,7 +685,6 @@ def _repair_lenses(cam, lenses, name, drifted, write, failures, camera):
     except Exception as exc:  # noqa: BLE001 - a camera control failure must not stop polling
         log.warning("self-heal %s refused by camera for lens %s: %s", name,
                     ",".join(map(str, targets)), exc)
-        if failures is not None:
-            failures[name] = failures.get(name, 0) + 1
+        _count_failure(failures, name)
         return False
     return True

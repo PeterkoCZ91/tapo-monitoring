@@ -33,6 +33,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
@@ -671,23 +672,40 @@ class Outbox:
         self.next_probe_at = now + PROBE_INTERVAL
 
 
-def drain(box: Outbox, *, now, known_cameras, send_text, send_photo, archive_review,
-          score_for, threshold_for, probe, busy=frozenset(), review_enabled=True,
-          max_rescores=MAX_RESCORES_PER_TICK, max_sends=MAX_SENDS_PER_TICK,
-          budget_s=TICK_BUDGET_S, clock=time.monotonic):
+@dataclass(frozen=True)
+class DrainHooks:
+    """The injectable collaborators of :func:`drain` (see :func:`_drain` for each)."""
+
+    send_text: Callable
+    send_photo: Callable
+    archive_review: Callable
+    score_for: Callable
+    threshold_for: Callable
+    probe: Callable
+
+
+@dataclass(frozen=True)
+class DrainLimits:
+    """Bounded work per drain call."""
+
+    max_rescores: int = MAX_RESCORES_PER_TICK
+    max_sends: int = MAX_SENDS_PER_TICK
+    budget_s: float = TICK_BUDGET_S
+
+
+DEFAULT_DRAIN_LIMITS = DrainLimits()
+
+
+def drain(box: Outbox, hooks: DrainHooks, *, now, known_cameras, busy=frozenset(),
+          review_enabled=True, limits=DEFAULT_DRAIN_LIMITS, clock=time.monotonic):
     """Hold each frame until this drain finishes, without blocking concurrent captures."""
     with box.borrow_entries() as entries:
-        return _drain(box, entries, now=now, known_cameras=known_cameras,
-                      send_text=send_text, send_photo=send_photo,
-                      archive_review=archive_review, score_for=score_for,
-                      threshold_for=threshold_for, probe=probe, busy=busy,
-                      review_enabled=review_enabled, max_rescores=max_rescores,
-                      max_sends=max_sends, budget_s=budget_s, clock=clock)
+        return _drain(box, entries, hooks, now=now, known_cameras=known_cameras,
+                      busy=busy, review_enabled=review_enabled, limits=limits, clock=clock)
 
 
-def _drain(box: Outbox, entries, *, now, known_cameras, send_text, send_photo, archive_review,
-           score_for, threshold_for, probe, busy, review_enabled,
-           max_rescores, max_sends, budget_s, clock):
+def _drain(box: Outbox, entries, hooks, *, now, known_cameras, busy, review_enabled,
+           limits, clock):
     """Deliver what the outbox holds, if Telegram is back. Returns a small report dict.
 
     Collaborators, all injectable:
@@ -713,6 +731,9 @@ def _drain(box: Outbox, entries, *, now, known_cameras, send_text, send_photo, a
     its camera, and after :data:`MAX_SEND_ATTEMPTS` the entry goes to the review log. The
     drain never touches cooldowns: a late photo must not silence a fresh live alert.
     """
+    send_text, send_photo, archive_review = hooks.send_text, hooks.send_photo, hooks.archive_review
+    score_for, threshold_for, probe = hooks.score_for, hooks.threshold_for, hooks.probe
+    max_rescores, max_sends, budget_s = limits.max_rescores, limits.max_sends, limits.budget_s
     report = {"sent": 0, "reviewed": 0, "dropped": 0, "failed": 0, "summaries": 0,
               "stopped": False, "budget": False}
     if not entries:

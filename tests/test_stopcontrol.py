@@ -362,11 +362,15 @@ def test_control_pass_keeps_the_emergency_off_session_available(monkeypatch):
         return {}
     def noop(*a, **k):
         return None
-    daemon.loop_step(app, clients, state, now=1060, secrets={}, last_control=1000,
-                     control_interval=60, run_control=control, watchdog=noop, inspect=noop,
-                     monitor=noop, drain=noop, sample=noop, guard=noop, digest=noop,
-                     hubpoll=noop, late=noop, privacy_notice=noop, detection_notice=noop,
-                     is_night=lambda: True)
+    daemon.loop_step(
+        app,
+        clients,
+        state,
+        now=1060,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=control, watchdog=noop, inspect=noop, monitor=noop, drain=noop, sample=noop, guard=noop, digest=noop, hubpoll=noop, late=noop, privacy_notice=noop, detection_notice=noop, is_night=lambda: True))
     assert calls == [True] and len(logins) == 1
     assert clients[app.cameras[0].name] is client
 
@@ -471,7 +475,7 @@ def test_recover_home_recalls_only_a_safe_known_view_through_the_daemon_recall()
         recall=lambda c, preset: calls.append((c, preset)) or True)
     controller.attach(client)
     controller.start()
-    assert controller.guard.options["recover"] == controller.recover_home
+    assert controller.guard.options["recovery"].recover == controller.recover_home
     controller._plan_preset = "right"          # unsafe plan view is never used
     controller.recover_home()
     assert all(preset != "right" for _, preset in calls)

@@ -28,6 +28,7 @@ from tests._daemon_helpers import (  # noqa: F401
     _vehicle_app,
     _vehicle_scores,
     _vehicle_sd,
+    loop_kw,
     patch_daemon,
 )
 
@@ -188,14 +189,15 @@ def test_loop_step_hands_the_night_thresholds_to_every_scoring_pass_only():
             seen[name] = app_.cameras[0].scorer.threshold
         return run
 
-    daemon.loop_step(app, {}, daemon.MonitorState(), now=1000, secrets={},
-                     last_control=None, control_interval=60,
-                     run_control=record("control"), watchdog=record("watchdog"),
-                     inspect=record("inspect"), monitor=record("monitor"),
-                     hubpoll=record("hubpoll"), sample=record("sample"),
-                     drain=record("drain"), guard=record("guard"),
-                     digest=lambda **k: None, connect_factory=lambda *a: None,
-                     is_night=lambda: True)
+    daemon.loop_step(
+        app,
+        {},
+        daemon.MonitorState(),
+        now=1000,
+        secrets={},
+        last_control=None,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=record("control"), watchdog=record("watchdog"), inspect=record("inspect"), monitor=record("monitor"), hubpoll=record("hubpoll"), sample=record("sample"), drain=record("drain"), guard=record("guard"), digest=lambda **k: None, connect_factory=lambda *a: None, is_night=lambda: True))
     assert seen == {"control": 0.5, "watchdog": 0.5, "inspect": 0.5, "monitor": 0.3,
                     "hubpoll": 0.3, "sample": 0.3, "drain": 0.3, "guard": 0.5}
 
@@ -491,9 +493,10 @@ def test_loop_step_decouples_control_from_event_poll():
 
     state = daemon.MonitorState()
     cam_clients = {}
-    kw = dict(secrets=secrets, control_interval=60, run_control=fake_control,
-              watchdog=fake_watchdog, monitor=fake_monitor, drain=fake_drain,
-              connect_factory=fake_connect_factory)
+    kw = dict(secrets=secrets, control_interval=60,
+              **loop_kw(run_control=fake_control, watchdog=fake_watchdog,
+                        monitor=fake_monitor, drain=fake_drain,
+                        connect_factory=fake_connect_factory))
 
     last = daemon.loop_step(app, cam_clients, state, now=0, last_control=None, **kw)
     assert last == 0

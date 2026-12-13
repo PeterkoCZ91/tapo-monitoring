@@ -362,12 +362,15 @@ def test_control_loop_reads_and_announces_notice_only_switch(monkeypatch):
         kwargs['app_push_seen']['front'] = False
     def noop(*a, **k):
         return None
-    daemon.loop_step(app, {}, state, now=1000,
-                     secrets={'telegram_token': 'tt', 'telegram_chat': 'test'},
-                     last_control=0, control_interval=60, run_control=control,
-                     watchdog=noop, monitor=noop, drain=noop, sample=noop,
-                     is_night=lambda: False, guard=noop, inspect=noop, digest=noop,
-                     hubpoll=noop, privacy_notice=noop, detection_notice=noop, late=noop)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={'telegram_token': 'tt', 'telegram_chat': 'test'},
+        last_control=0,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=control, watchdog=noop, monitor=noop, drain=noop, sample=noop, is_night=lambda: False, guard=noop, inspect=noop, digest=noop, hubpoll=noop, privacy_notice=noop, detection_notice=noop, late=noop))
     assert state.app_push_announced == {'front': False}
     assert len(sent) == 1 and 'switched off' in sent[0]
     assert daemon._app_silenced == set()

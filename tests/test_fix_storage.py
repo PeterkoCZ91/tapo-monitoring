@@ -135,19 +135,16 @@ def test_summary_intent_is_persisted_before_the_send(tmp_path):
         seen["announced"] = box._read_meta(key)["announced"]
         return False
 
-    outbox.drain(box, now=T0 + 10_000, known_cameras={"yard"}, send_text=send_text,
-                 send_photo=lambda e, c: True, archive_review=lambda e, m: None,
-                 score_for=lambda cam: None, threshold_for=lambda cam, ts: 0.5,
-                 probe=lambda: True)
+    _drain(box, T0 + 10_000, send_text)
     assert seen["announced"] is True                    # recorded before sending
     assert box._read_meta(key)["announced"] is False    # taken back when it failed
 
 
 def _drain(box, now, send_text):
-    return outbox.drain(box, now=now, known_cameras={"yard"}, send_text=send_text,
-                        send_photo=lambda e, c: True, archive_review=lambda e, m: None,
-                        score_for=lambda cam: None, threshold_for=lambda cam, ts: 0.5,
-                        probe=lambda: True)
+    hooks = outbox.DrainHooks(
+        send_text=send_text, send_photo=lambda e, c: True, archive_review=lambda e, m: None,
+        score_for=lambda cam: None, threshold_for=lambda cam, ts: 0.5, probe=lambda: True)
+    return outbox.drain(box, hooks, now=now, known_cameras={"yard"})
 
 
 def test_raising_summary_send_reverts_the_intent(tmp_path):

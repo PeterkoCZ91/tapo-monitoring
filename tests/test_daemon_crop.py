@@ -455,3 +455,18 @@ def test_send_alert_photo_archives_sent_frame_without_crop(monkeypatch, tmp_path
     saved = list(archive.glob("*.jpg"))
     assert len(saved) == 1
     assert saved[0].read_bytes() == b"\xff\xd8PLAIN"
+
+
+def test_tick_hands_the_workers_to_loop_step(monkeypatch):
+    app = _app_with_stall_threshold(900)
+    seen = {}
+
+    def fake(*a, **k):
+        seen.update(k)
+        return 1
+
+    monkeypatch.setattr(daemon, "loop_step", fake)
+    daemon.tick(app, {}, daemon.MonitorState(), now=10, secrets={}, last_control=None,
+                control_interval=60, sd_worker="sd", hub_worker="hub", battery_runner="bat")
+    assert seen["workers"] == daemon.LoopWorkers("sd", "hub", "bat")
+    assert "hooks" not in seen

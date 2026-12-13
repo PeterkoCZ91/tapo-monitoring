@@ -1251,11 +1251,15 @@ def test_loop_step_gives_the_control_pass_the_state_repair_counter(monkeypatch):
         seen["got"] = repair_failures
         return {}
 
-    daemon.loop_step(app, {}, state, now=1000,
-                     secrets={"telegram_token": "", "telegram_chat": "", "groq_key": ""},
-                     last_control=0, control_interval=60, run_control=fake_run_control,
-                     watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None,
-                     drain=lambda *a, **k: None, sample=lambda *a, **k: None)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={"telegram_token": "", "telegram_chat": "", "groq_key": ""},
+        last_control=0,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=fake_run_control, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None))
 
     assert seen["got"] is state.repair_failures
 
@@ -1273,12 +1277,15 @@ def test_loop_step_tells_the_control_pass_which_cameras_are_parked():
         seen["privacy"] = privacy
         return {}
 
-    daemon.loop_step(app, {}, state, now=1000,
-                     secrets={"telegram_token": "", "telegram_chat": "", "groq_key": ""},
-                     last_control=0, control_interval=60, run_control=fake_run_control,
-                     watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None,
-                     drain=lambda *a, **k: None, sample=lambda *a, **k: None,
-                     inspect=lambda *a, **k: None)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={"telegram_token": "", "telegram_chat": "", "groq_key": ""},
+        last_control=0,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=fake_run_control, watchdog=lambda *a, **k: None, monitor=lambda *a, **k: None, drain=lambda *a, **k: None, sample=lambda *a, **k: None, inspect=lambda *a, **k: None))
 
     assert seen["privacy"] == {"a"}
 

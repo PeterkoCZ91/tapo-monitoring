@@ -234,10 +234,15 @@ def test_loop_step_schedules_retention_on_an_event_free_tick():
     state.retention_maintenance = SimpleNamespace(tick=seen.append)
     def noop(*a, **k):
         return None
-    daemon.loop_step(app, {}, state, now=1000, secrets={},
-                     last_control=1000, control_interval=60,
-                     monitor=noop, hubpoll=noop, sample=noop, drain=noop,
-                     guard=noop, digest=noop, late=noop, is_night=lambda: True)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={},
+        last_control=1000,
+        control_interval=60,
+        hooks=daemon.LoopHooks(monitor=noop, hubpoll=noop, sample=noop, drain=noop, guard=noop, digest=noop, late=noop, is_night=lambda: True))
     assert seen == [1000]
 
 
@@ -261,12 +266,15 @@ def test_new_control_refusal_invalidates_an_earlier_healthy_observation():
         repair_failures['person_detection'] = 1
     def noop(*a, **k):
         return None
-    daemon.loop_step(app, {}, state, now=1000, secrets={},
-                     last_control=None, control_interval=60, run_control=refused,
-                     watchdog=noop, inspect=noop, monitor=noop, hubpoll=noop,
-                     sample=noop, drain=noop, guard=noop, digest=noop, late=noop,
-                     privacy_notice=noop, detection_notice=noop,
-                     connect_factory=lambda *a: None, is_night=lambda: True)
+    daemon.loop_step(
+        app,
+        {},
+        state,
+        now=1000,
+        secrets={},
+        last_control=None,
+        control_interval=60,
+        hooks=daemon.LoopHooks(run_control=refused, watchdog=noop, inspect=noop, monitor=noop, hubpoll=noop, sample=noop, drain=noop, guard=noop, digest=noop, late=noop, privacy_notice=noop, detection_notice=noop, connect_factory=lambda *a: None, is_night=lambda: True))
     assert state.repair_last_failure_at == 1000
     assert daemon.fleet_health_snapshot(app, state, now=1000)['cameras']['a']['control_health'] is None
 

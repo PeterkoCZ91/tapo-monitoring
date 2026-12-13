@@ -3,6 +3,8 @@ import os
 
 from tapo_monitor import batterycam, batteryrunner, daemon, runtime_state
 from tapo_monitor import config as cfg_mod
+from tapo_monitor.daemon_hub import HubDelivery
+from tests._daemon_helpers import loop_kw
 
 SECRETS = {"telegram_token": "t", "telegram_chat": "c", "groq_key": ""}
 
@@ -181,8 +183,10 @@ def test_hubpoll_paths_unchanged(monkeypatch, tmp_path):
     f.write_bytes(b"x")
     daemon._deliver_hub_frames(
         app.cameras[0], daemon.MonitorState(), {"start_time": 1}, {"start_time": 1},
-        "motion", str(f), {}, score=None, can_alert=lambda *a: True,
-        on_alert=lambda *a, **k: None, secrets=SECRETS, time_str=lambda c: "T", now=2)
+        "motion", str(f), {},
+        HubDelivery(score=None, can_alert=lambda *a: True,
+                           on_alert=lambda *a, **k: None, secrets=SECRETS,
+                           time_str=lambda c: "T", now=2))
     assert seen == ["hubpoll"]
 
 
@@ -262,9 +266,10 @@ def test_loop_step_runs_the_batterywake_pass_only_with_a_runner():
     def step(**kw):
         daemon.loop_step(
             _app(), {}, daemon.MonitorState(), now=1200, secrets=SECRETS, last_control=1200,
-            control_interval=60, monitor=noop, hubpoll=noop, sample=noop, drain=noop,
-            guard=noop, digest=noop, late=noop, is_night=lambda: False,
-            batterywake=lambda *a, **k: calls.append(a[2]), **kw)
+            control_interval=60,
+            **loop_kw(monitor=noop, hubpoll=noop, sample=noop, drain=noop,
+                      guard=noop, digest=noop, late=noop, is_night=lambda: False,
+                      batterywake=lambda *a, **k: calls.append(a[2]), **kw))
 
     step()
     assert calls == []

@@ -334,11 +334,12 @@ def outbox_pass(app, state, *, now, secrets, box=None, probe=None, score_for_fn=
 
     try:
         report = outbox.drain(
-            box, now=now, known_cameras=set(cfg_by_name),
-            send_text=lambda text: notify.send_text(token, chat, text),
-            send_photo=send_photo, archive_review=archive_review,
-            score_for=lambda camera: score_for_fn(cfg_by_name[camera]),
-            threshold_for=threshold_for, probe=probe, busy=busy,
+            box, outbox.DrainHooks(
+                send_text=lambda text: notify.send_text(token, chat, text),
+                send_photo=send_photo, archive_review=archive_review,
+                score_for=lambda camera: score_for_fn(cfg_by_name[camera]),
+                threshold_for=threshold_for, probe=probe),
+            now=now, known_cameras=set(cfg_by_name), busy=busy,
             review_enabled=_review_log_configured())
     except Exception:  # noqa: BLE001 - a late delivery must never cost the live tick
         log.warning("outbox drain failed; entries kept for the next tick", exc_info=True)

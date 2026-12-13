@@ -1571,12 +1571,41 @@ def _log_disk_pass(state, *, now, secrets, env=None):
         log.warning("log disk check failed", exc_info=True)
 
 
+@dataclass(frozen=True)
+class LoopHooks:
+    """The passes :func:`loop_step` runs, each overridable for tests.
+
+    A ``None`` field means the production pass; ``is_night`` and ``connect_factory`` are
+    the two non-pass collaborators (night gate, per-tick camera connector).
+    """
+    run_control: Callable | None = None
+    watchdog: Callable | None = None
+    monitor: Callable | None = None
+    drain: Callable | None = None
+    sample: Callable | None = None
+    connect_factory: Callable | None = None
+    is_night: Callable | None = None
+    guard: Callable | None = None
+    inspect: Callable | None = None
+    digest: Callable | None = None
+    hubpoll: Callable | None = None
+    privacy_notice: Callable | None = None
+    detection_notice: Callable | None = None
+    late: Callable | None = None
+    batterywake: Callable | None = None
+
+
+@dataclass(frozen=True)
+class LoopWorkers:
+    """Background workers that live as long as the daemon (all optional)."""
+    sd_worker: Any = None
+    hub_worker: Any = None
+    battery_runner: Any = None
+
+
 def loop_step(app: AppConfig, cam_clients, state: MonitorState, *, now, secrets,
               last_control, control_interval,
-              run_control=None, watchdog=None, monitor=None, drain=None, sample=None,
-              connect_factory=None, is_night=None, guard=None, inspect=None, digest=None,
-              hubpoll=None, sd_worker=None, hub_worker=None, privacy_notice=None, detection_notice=None,
-              late=None, battery_runner=None, batterywake=None):
+              hooks: LoopHooks | None = None, workers: LoopWorkers | None = None):
     """One loop iteration with control decoupled from event polling.
 
     The slow, rarely-changing work (camera tracking/sensitivity/preset + the per-tick
@@ -1588,14 +1617,33 @@ def loop_step(app: AppConfig, cam_clients, state: MonitorState, *, now, secrets,
 
     Healthy stop-mode clients remain available across control passes so the guard
     always has its existing native OFF session. Other clients are rebuilt as before;
-    all are reused on the fast polls between control passes. Collaborators are injectable for testing. Returns the
+    all are reused on the fast polls between control passes. Collaborators are injectable for testing through ``hooks`` (:class:`LoopHooks`). Returns the
     (possibly advanced) ``last_control``.
 
-    ``sd_worker`` (:class:`sdworker.SdWorker`) reads SD/recording follow-ups in the
+    ``workers.sd_worker`` (:class:`sdworker.SdWorker`) reads SD/recording follow-ups in the
     background, so a slow camera-card download no longer holds up the other passes; it
     lives as long as the daemon. Without one the drain reads inline, as it always did.
-    ``hub_worker`` does the same for the hub clips of cameras with ``hub_clip_worker``.
+    ``workers.hub_worker`` does the same for the hub clips of cameras with ``hub_clip_worker``.
     """
+    hooks = hooks or LoopHooks()
+    workers = workers or LoopWorkers()
+    sd_worker, hub_worker, battery_runner = (
+        workers.sd_worker, workers.hub_worker, workers.battery_runner)
+    run_control = hooks.run_control
+    watchdog = hooks.watchdog
+    monitor = hooks.monitor
+    drain = hooks.drain
+    sample = hooks.sample
+    connect_factory = hooks.connect_factory
+    is_night = hooks.is_night
+    guard = hooks.guard
+    inspect = hooks.inspect
+    digest = hooks.digest
+    hubpoll = hooks.hubpoll
+    privacy_notice = hooks.privacy_notice
+    detection_notice = hooks.detection_notice
+    late = hooks.late
+    batterywake = hooks.batterywake
     run_control = run_control or run_once
     watchdog = watchdog or _watchdog_pass
     monitor = monitor or run_monitor_pass
@@ -1881,7 +1929,7 @@ def tick(app: AppConfig, cam_clients, state: MonitorState, *, now, secrets,
         last_control = loop_step(
             app, cam_clients, state, now=now, secrets=secrets,
             last_control=last_control, control_interval=control_interval,
-            sd_worker=sd_worker, hub_worker=hub_worker, battery_runner=battery_runner,
+            workers=LoopWorkers(sd_worker, hub_worker, battery_runner),
         )
         tick_ok = True
     except Exception as e:  # noqa: BLE001 - one bad tick must not end the daemon
