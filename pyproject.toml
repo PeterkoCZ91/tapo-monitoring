@@ -95,7 +95,7 @@ max-complexity = 25
 "tapo_monitor/monitor.py" = ["C901"]
 "tapo_monitor/outbox.py" = ["C901"]
 "tapo_monitor/reviewdigest.py" = ["C901"]
-"tapo_monitor/scorer_service.py" = ["C901"]
+"tapo_monitor/scorer_service_http.py" = ["C901"]
 "tapo_monitor/stopguard.py" = ["C901"]
 "tools/soak_report.py" = ["C901"]
 # Tests set env vars / sys.path and use local imports before module import on purpose.

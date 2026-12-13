@@ -76,7 +76,7 @@ The package modules follow these boundaries:
 | Control policy | `scheduling.py`, `weather.py`, `tracking.py`, `panlimit.py`, `motion.py` | Build and safely apply camera plans; one arbiter decides which path may move a lens. |
 | Detection | `detection.py`, `monitor.py`, `daemon.py` and its `daemon_*.py` parts | Classify events, gate alerts and coordinate retries. |
 | Media | `snapshot.py`, `sdclip.py`, `recclip.py`, `sampler.py`, `sdworker.py` | Capture live or event-aligned candidate frames; `sdworker` reads SD/recorder follow-ups off the loop. |
-| Enrichment | `scorer.py`, `scorer_service.py`, `enrich.py` | Local subject confidence/boxes and optional captions. |
+| Enrichment | `scorer.py`, `scorer_service.py` and its `scorer_service_*.py` parts, `enrich.py` | Local subject confidence/boxes and optional captions. |
 | Delivery | `notify.py` | Telegram API and delivery-aware state transitions. |
 | Health | `health.py`, `capabilities.py`, `drift.py`, `twin.py`, `statusd.py` | Uptime, safe capability snapshots, layered health, desired-state drift and the opt-in JSON status endpoint. |
 | Audit | `audit.py`, `ledger.py`, `sentlog.py`, `reviewdigest.py`, `shadowscan.py` | Human log summaries, media-free camera/shadow correlation, sent/review frame archives, the daily digest and the nightly shadow scan. |
