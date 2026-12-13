@@ -110,6 +110,8 @@ def test_handler_sets_a_socket_timeout():
 
 
 def test_stalled_body_times_out(dataset, monkeypatch):  # noqa: F811
+    from tapo_monitor import labeling_server
+    monkeypatch.setattr(labeling_server, "REQUEST_TIMEOUT", 0.3)
     monkeypatch.setattr(labeling, "REQUEST_TIMEOUT", 0.3)
     session = labeling.LabelSession(dataset, seed=1)
     srv, _url = _serve(session)
