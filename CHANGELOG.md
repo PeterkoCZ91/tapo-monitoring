@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-16
+
 ### Added
 - `light_trigger.cancel_on_drop: drop` (software mode only, opt-in) with an optional
   `cancel_grace` (seconds, default 0): the lamp still starts on the camera's own person flag,
@@ -22,6 +24,15 @@ All notable changes to this project are documented here.
   `firmware changed <camera>: <old> -> <new>`, and the daily digest's firmware-change line
   now names the `tapo-monitor report` command to refresh that model's fixture. No new camera
   calls and no new Telegram message.
+### Changed
+- Internal refactor, no setting changes: `daemon.py`, `labeling.py` and `scorer_service.py`
+  are split into topic modules, long functions are split into helpers, and collaborators are
+  passed as small dataclasses. The one visible difference: a refused day/night mode write now
+  counts among the self-heal failures, so it shows up in the digest.
+- `clip_source: reolink_sd` remuxes only HEVC recordings; an H.264 recording logs a warning
+  and falls back to the `clip_url` recorder, so the clip then has no SD-card audio.
+- Telegram `retry_after` is honoured, the camera twin watches the motion-detection enable
+  state, and a cropped alert reuses the score it already has instead of scoring again.
 ### Fixed
 - `tapo-monitor run|check|selfcheck|status|twin-status --help` (and `-h`, and a bare `--help`) print the
   usage and exit 0 instead of reading the flag as a file name. A missing config for `run` or

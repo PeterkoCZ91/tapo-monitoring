@@ -56,6 +56,7 @@ see [camera reports](https://github.com/PeterkoCZ91/tapo-monitoring/blob/main/do
 
 ## What's new
 
+**0.16.4** adds opt-in `light_trigger.cancel_on_drop` (the white lamp switches off again when the scorer drops the incident), opt-in `clip_source: reolink_sd` (Reolink alert clips with sound from the SD card; HEVC only), a `,fresh=` bound in `host_watch.sh` that catches a frozen daemon, a firmware-change log line and `--help` for the main commands. The code is also split into smaller modules, without changes to settings;
 **0.16.3** adds an opt-in minimum person size (`min_person_height`): a small, distant live person is sent to the SD follow-up, and `min_person_height_fallback` decides whether the best small frame is sent when no close one exists;
 **0.16.2** adds an opt-in TCP reachability probe (`reachability: tcp`, no `CAP_NET_RAW` needed)
 and crops vehicle alerts to the vehicle box;
