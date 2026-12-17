@@ -482,7 +482,8 @@ def _sd_followup_blocked(app, cfg, state, entry, now):
         # survives the follow-up's own delay) can never become sendable, so the entry
         # is finished; a plain wall-clock cooldown expires, so that entry still
         # deserves its turn and goes back on the queue rather than being thrown away.
-        can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+        can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         if not can_alert(etype, event):
             if not can_alert(etype):
                 return "wait"
@@ -586,7 +587,8 @@ def _sd_vehicle_alert(app, cfg, state, entry, pick, *, now, secrets, time_str):
     window (early look, extended span, failed delivery) from alerting twice.
     """
     event = entry["event"]
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("vehicle", event):
         log.info("skip vehicle: cooldown active [sd]")
         monitor.audit_event(cfg, event, "vehicle", "sd", "cooldown")
@@ -651,7 +653,8 @@ def _sd_book_send(app, state, cfg, entry, event, etype, scored, ok, label, descr
 
     Returns whether the entry stays queued.
     """
-    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     kept = False
     if ok:
         log.info("alert %s sent (faces=%r, desc=%r) [sd]", etype, label, description)

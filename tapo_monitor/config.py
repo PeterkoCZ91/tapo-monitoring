@@ -460,6 +460,9 @@ class CameraConfig:
     # probe and a reduction per frame, so it is opt-in per camera. A stream already at
     # delivery width is detected after the grab and keeps no native original.
     crop_from_native: bool = False
+    # A vehicle alert is not quieted by a person alert's wall-clock cooldown, and vice
+    # versa. Event-time dedupe still applies.
+    separate_vehicle_cooldown: bool = False
     # Smallest crop the zoom may produce, as a fraction of the frame. The floor keeps a
     # distant subject from arriving as a postage stamp, but it also caps the zoom: where
     # people are small and far, 0.22 surrounds them with scene they did not need. Lower it
@@ -2041,6 +2044,8 @@ def _camera_body(data, index):
         snapshot_source=snapshot_source,
         crop_to_subject=_check_bool(data.get("crop_to_subject", False), "crop_to_subject", where),
         crop_from_native=_check_bool(data.get("crop_from_native", False), "crop_from_native", where),
+        separate_vehicle_cooldown=_check_bool(data.get("separate_vehicle_cooldown", False),
+                                              "separate_vehicle_cooldown", where),
         **crop,
         event_profile=event_profile,
         lens_pick_stream=lens_pick_stream,

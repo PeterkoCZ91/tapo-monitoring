@@ -267,7 +267,8 @@ def _replay_hold_expiry(app, cfg, state, ev, night, *, scene_gate=True):
     if ev.score is None or ev.score < floor:
         return Decision(ev, SUPPRESSED, "hold_expiry_floor", night)
     event = {"start_time": ev.event_at}
-    can_alert, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("motion"):
         return Decision(ev, SUPPRESSED, "cooldown", night)
     group, window = cfg.coordinator.group, cfg.coordinator.scene_window
@@ -286,7 +287,8 @@ def _replay_delivery(app, cfg, state, ev, night):
     """Commit a recorded non-live delivery to the gates the way its path does."""
     now = ev.observed_at
     event = {"start_time": ev.event_at}
-    _, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    _, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if ev.path == "sampler":
         # process_sampler arms the gate without the event and records its scene delivery.
         on_alert(ev.event_type)
@@ -336,7 +338,8 @@ def replay(app, events, *, is_night=None, scene_gate=True) -> list[Decision]:
             decisions.append(Decision(ev, SUPPRESSED, _mute_reason(cfg), night))
             continue
         event = {"start_time": ev.event_at}
-        can_alert, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now)
+        can_alert, on_alert = daemon.alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         if not can_alert(ev.event_type, event):
             decisions.append(Decision(ev, SUPPRESSED, "cooldown", night))
             continue

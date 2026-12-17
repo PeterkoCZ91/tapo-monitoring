@@ -299,7 +299,8 @@ def _deliver_battery_job(app, cfg, state, job, *, now, secrets, night, score_for
         monitor.audit_event(cfg, event, "motion", "batterywake", "drop", reason="no_frame")
         return
     score = score_for(cfg)
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if ring:
         caption = _deliver_battery_ring(cfg, state, event, clip, frames, score=score,
                                         on_alert=on_alert, secrets=secrets,

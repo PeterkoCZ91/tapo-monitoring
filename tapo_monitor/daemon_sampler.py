@@ -186,7 +186,8 @@ def _send_held_frame(app, cfg, state, group, *, now, secrets, time_str, reason, 
     """
     path = group["hold_path"]
     s = sampler.held_score(group)
-    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     description = _caption_describe(cfg, secrets["groq_key"], path, secrets.get("vision"))
     caption = notify.build_caption(
         monitor.TYPE_EMOJI.get("motion", "👁"), time_str(group["event"]),
@@ -236,7 +237,8 @@ def _rescue_expired_hold(app, cfg, state, group, *, now, secrets, time_str):
         return False
     if not os.path.exists(path):
         return False                      # review-log retention got there first
-    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("motion"):
         return False
     _send_held_frame(app, cfg, state, group, now=now, secrets=secrets, time_str=time_str,
@@ -261,7 +263,8 @@ def _hold_expiry_blocked(app, cfg, state, group, *, now):
         return "no_archive"               # TAPO_REVIEW_LOG_DIR unset, or the write failed
     if not os.path.exists(path):
         return "archive_missing"          # review-log retention got there first
-    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("motion"):
         return "cooldown"
     if not state.scene_coordinator.allows(cfg.coordinator.group, cfg.name, "motion",
@@ -350,7 +353,8 @@ def _sampler_vehicle_alert(app, cfg, state, group, image, s, *, now, secrets, ti
     A side alert: its own cooldown and audit type (:func:`alert_gate`), it never arms the
     person cooldown nor closes the group, so the group keeps looking for the person.
     """
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("vehicle", group["event"]):
         log.info("skip vehicle: cooldown active [sampler]")
         monitor.audit_event(cfg, group["event"], "vehicle", "sampler", "cooldown")
@@ -551,7 +555,8 @@ def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
                                     reason="passage_already_alerted")
                 group["sent"] = True
                 continue
-            can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+            can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
             if (not can_alert(etype) and keeps_sampling(cfg)
                     and photo_had_person(s, cfg.scorer.threshold if score is not None else None)
                     and open_burst_entries(state, cfg.name, *group_span(group),

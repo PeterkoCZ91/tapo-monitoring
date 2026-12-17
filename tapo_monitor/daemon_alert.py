@@ -82,7 +82,7 @@ def photo_had_person(score, threshold):
     return float(getattr(score, "person", score)) >= float(threshold)
 
 
-def alert_gate(state, name, cooldown, now):
+def alert_gate(state, name, cooldown, now, separate_vehicle_cooldown=False):
     """Build (can_alert, on_alert) for one camera at ``now``.
 
     Per-type cooldown: a confirmed detection (person/pet/tamper) is gated only by other
@@ -125,12 +125,15 @@ def alert_gate(state, name, cooldown, now):
     def can_alert(etype, event=None):
         confirmed_ts = state.last_alert.get((name, "confirmed"))
         if etype == "vehicle":
-            # Its own cooldown, and also quiet while a person alert of this passage
-            # is cooling down: one visit never sends a person and a vehicle photo.
+            # Its own cooldown. By default also quiet while a person alert of this
+            # passage is cooling down; with separate_vehicle_cooldown the two types
+            # never block each other, so one incident (car arrives, person gets out)
+            # sends both photos. Event-time dedupe still applies.
             vehicle_ts = state.last_alert.get((name, "vehicle"))
-            return (notify.should_send_alert(vehicle_ts, now, cooldown)
-                    and notify.should_send_alert(confirmed_ts, now, cooldown)
-                    and event_time_allowed(("vehicle", "confirmed"), event))
+            vehicle_ok = notify.should_send_alert(vehicle_ts, now, cooldown)
+            if not separate_vehicle_cooldown:
+                vehicle_ok = vehicle_ok and notify.should_send_alert(confirmed_ts, now, cooldown)
+            return vehicle_ok and event_time_allowed(("vehicle", "confirmed"), event)
         if etype != "motion":
             # PERSON_PHOTO: a motion photo that showed the person is this passage's alert
             # too, so a confirmed event of the same walk the camera reports late is not.

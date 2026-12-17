@@ -25,7 +25,7 @@ import time as _time
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from . import (
@@ -1145,7 +1145,8 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
             cam = wrapper
         name = cfg.name
 
-        can_alert, gate_on_alert = alert_gate(state, name, cooldown, now)
+        can_alert, gate_on_alert = alert_gate(state, name, cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         # What the live pass's last arming said about its photo: the delivery's observe
         # call right after it reads whether that photo showed a person.
         live_armed: dict = {}
@@ -1283,7 +1284,7 @@ def _lamp_veto(app, cfg, now):
         return None
 
     def veto():
-        if dark_only and not scheduling.is_night(datetime.fromtimestamp(now),
+        if dark_only and not scheduling.is_night(datetime.fromtimestamp(now, timezone.utc),
                                                  location=app.location):
             return "daylight"
         hold = _LAMP_WET.get(cfg.name) if wet else None

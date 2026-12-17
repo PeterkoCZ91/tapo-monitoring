@@ -283,7 +283,8 @@ def process_pending_hub(app, state, *, now, secrets):
         if ok:
             log.info("alert hub clip sent for %s on retry %d [hubpoll]",
                      cfg.name, entry["attempts"])
-            _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+            _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
             on_alert("motion", event, score=entry["score"], threshold=cfg.scorer.threshold)
             _discard_job_frame(entry["image"])
         elif entry["attempts"] >= HUB_RETRY_MAX_ATTEMPTS:
@@ -469,7 +470,8 @@ def _run_hubpoll_cameras(app, cam_clients, state, *, now, secrets, night, hub_fo
         grab = frame_for(cfg)
         clip_fetch = clip_frame_for(cfg, device)
         score = score_for(cfg)
-        can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now)
+        can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         # night_only/quiet_hours camera outside its window: drain the cursor silently,
         # exactly as the getEvents path drains its watermark, so the window edge does
         # not replay the whole gap.
@@ -665,7 +667,8 @@ def _finish_hub_clip(state, cfg, entry, frames, *, now, secrets, frame_for, scor
         monitor.audit_event(cfg, event, "motion", "hubpoll", "drop", reason="no_frame",
                             extra=clip_extra)
         return
-    can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now,
+            separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     _deliver_hub_frames(cfg, state, clip, event, "motion", image, clip_extra,
                         HubDelivery(score=score_for(cfg), can_alert=can_alert,
                                     on_alert=on_alert, secrets=secrets, time_str=time_str,

@@ -1379,6 +1379,7 @@ events with `tapo-monitor replay --compare` first (see [observability](observabi
   HD frame, not the delivery-width (or SD-card) frame. A crop from a small frame has too few
   pixels to identify anyone even when the box is right. `crop_min_px` applies to native crops.
 - `crop_min_frac` sets the smallest crop the zoom may produce (see below).
+- `separate_vehicle_cooldown` (default `false`): with `true`, a vehicle alert is not quieted by a person alert's wall-clock cooldown and the other way round, so a car arriving and a person getting out both send a photo. Event-time deduplication within `visit_window` still applies.
 - `crop_min_px` (default 400, 0 = off): with `crop_from_native`, a crop narrower than this
   many source pixels is not sent as the alert; the whole frame is, and the crop follows as a
   second photo. A crop cut from the delivery-width frame is not measured by this key.

@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- `separate_vehicle_cooldown` (per camera, opt-in): person and vehicle alerts no longer block each other's wall-clock cooldown (contributed in PR 23).
+### Fixed
+- The white lamp daylight veto and the detector benchmark manifest passed a host-local time to the sun calculation; both now use aware UTC (contributed in PR 22).
+
 ## [0.16.4] - 2026-12-16
 
 ### Added
