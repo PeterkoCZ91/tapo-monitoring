@@ -70,7 +70,7 @@ def filename_time(name):
     if not m:
         return None
     try:
-        return datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").timestamp()
+        return datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc).timestamp()
     except ValueError:
         return None
 

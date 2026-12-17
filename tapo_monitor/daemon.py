@@ -34,7 +34,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from . import (
@@ -2644,7 +2644,7 @@ def _lamp_veto(app, cfg, now):
         return None
 
     def veto():
-        if dark_only and not scheduling.is_night(datetime.fromtimestamp(now),
+        if dark_only and not scheduling.is_night(datetime.fromtimestamp(now, timezone.utc),
                                                  location=app.location):
             return "daylight"
         hold = _LAMP_WET.get(cfg.name) if wet else None
