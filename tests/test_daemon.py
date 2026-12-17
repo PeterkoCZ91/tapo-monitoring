@@ -8987,6 +8987,15 @@ def test_alert_gate_vehicle_waits_while_a_person_alert_is_in_cooldown():
     assert can2("vehicle") is False           # the person alert of this passage covers it
 
 
+def test_alert_gate_vehicle_ignores_person_cooldown_when_separate_opted_in():
+    state = daemon.MonitorState()
+    can, on = daemon.alert_gate(state, "a", cooldown=120, now=1000)
+    on("person")
+    can2, _ = daemon.alert_gate(state, "a", cooldown=120, now=1050,
+                                separate_vehicle_cooldown=True)
+    assert can2("vehicle") is True            # separate timeouts: person does not eat vehicle
+
+
 def test_sampler_alerts_a_vehicle_when_opted_in_and_nobody_is_there(monkeypatch):
     sent = []
     state = daemon.MonitorState()
@@ -9166,6 +9175,17 @@ def test_sd_followup_vehicle_waits_while_a_person_alert_cools_down(monkeypatch):
     on_alert("person")
     _run_vehicle_sd(app, state, fetch, sent, monkeypatch)
     assert sent == []
+
+
+def test_sd_followup_vehicle_sends_while_a_person_alert_cools_down(monkeypatch):
+    sent = []
+    app, state, fetch = _vehicle_sd(["/tmp/sdf_1000_1_00.jpg"])
+    app.cameras[0].separate_vehicle_cooldown = True
+    _vehicle_scores(monkeypatch, {"/tmp/sdf_1000_1_00.jpg": CAR})
+    _, on_alert = daemon.alert_gate(state, "a", app.alerts.cooldown, 1290)
+    on_alert("person")
+    _run_vehicle_sd(app, state, fetch, sent, monkeypatch)
+    assert len(sent) == 1
 
 
 def test_sd_followup_vehicle_dedups_against_the_live_alert_of_the_same_event(monkeypatch):

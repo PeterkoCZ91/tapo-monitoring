@@ -1618,7 +1618,7 @@ def note_passage_delivered(state, name, first, last, *, person_photo, cooldown):
         entry["passage_delivered"] = True
 
 
-def alert_gate(state, name, cooldown, now):
+def alert_gate(state, name, cooldown, now, separate_vehicle_cooldown=False):
     """Build (can_alert, on_alert) for one camera at ``now``.
 
     Per-type cooldown: a confirmed detection (person/pet/tamper) is gated only by other
@@ -1661,12 +1661,15 @@ def alert_gate(state, name, cooldown, now):
     def can_alert(etype, event=None):
         confirmed_ts = state.last_alert.get((name, "confirmed"))
         if etype == "vehicle":
-            # Its own cooldown, and also quiet while a person alert of this passage
-            # is cooling down: one visit never sends a person and a vehicle photo.
+            # Its own cooldown. By default also quiet while a person alert of this
+            # passage is cooling down; with separate_vehicle_cooldown the two types
+            # never block each other, so one security incident (car arrives, person
+            # gets out) sends both photos. Event-time dedupe still applies.
             vehicle_ts = state.last_alert.get((name, "vehicle"))
-            return (notify.should_send_alert(vehicle_ts, now, cooldown)
-                    and notify.should_send_alert(confirmed_ts, now, cooldown)
-                    and event_time_allowed(("vehicle", "confirmed"), event))
+            vehicle_ok = notify.should_send_alert(vehicle_ts, now, cooldown)
+            if not separate_vehicle_cooldown:
+                vehicle_ok = vehicle_ok and notify.should_send_alert(confirmed_ts, now, cooldown)
+            return vehicle_ok and event_time_allowed(("vehicle", "confirmed"), event)
         if etype != "motion":
             # PERSON_PHOTO: a motion photo that showed the person is this passage's alert
             # too, so a confirmed event of the same walk the camera reports late is not.
@@ -2337,7 +2340,7 @@ def run_monitor_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
             cam = wrapper
         name = cfg.name
 
-        can_alert, gate_on_alert = alert_gate(state, name, cooldown, now)
+        can_alert, gate_on_alert = alert_gate(state, name, cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         # What the live pass's last arming said about its photo: the delivery's observe
         # call right after it reads whether that photo showed a person.
         live_armed: dict = {}
@@ -2891,7 +2894,7 @@ def process_pending_hub(app, state, *, now, secrets):
         if ok:
             log.info("alert hub clip sent for %s on retry %d [hubpoll]",
                      cfg.name, entry["attempts"])
-            _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+            _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
             on_alert("motion", event, score=entry["score"], threshold=cfg.scorer.threshold)
             _discard_job_frame(entry["image"])
         elif entry["attempts"] >= HUB_RETRY_MAX_ATTEMPTS:
@@ -3074,7 +3077,7 @@ def _run_hubpoll_cameras(app, cam_clients, state, *, now, secrets, night, hub_fo
         grab = frame_for(cfg)
         clip_fetch = clip_frame_for(cfg, device)
         score = score_for(cfg)
-        can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now)
+        can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         # night_only/quiet_hours camera outside its window: drain the cursor silently,
         # exactly as the getEvents path drains its watermark, so the window edge does
         # not replay the whole gap.
@@ -3337,7 +3340,7 @@ def _deliver_battery_job(app, cfg, state, job, *, now, secrets, night, score_for
         monitor.audit_event(cfg, event, "motion", "batterywake", "drop", reason="no_frame")
         return
     score = score_for(cfg)
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if ring:
         caption = _deliver_battery_ring(cfg, state, event, clip, frames, score=score,
                                         on_alert=on_alert, secrets=secrets,
@@ -3457,7 +3460,7 @@ def _finish_hub_clip(state, cfg, entry, frames, *, now, secrets, frame_for, scor
         monitor.audit_event(cfg, event, "motion", "hubpoll", "drop", reason="no_frame",
                             extra=clip_extra)
         return
-    can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     _deliver_hub_frames(cfg, state, clip, event, "motion", image, clip_extra,
                         score=score_for(cfg), can_alert=can_alert, on_alert=on_alert,
                         secrets=secrets, time_str=time_str, now=now,
@@ -4016,7 +4019,7 @@ def _sd_followup_blocked(app, cfg, state, entry, now):
         # survives the follow-up's own delay) can never become sendable, so the entry
         # is finished; a plain wall-clock cooldown expires, so that entry still
         # deserves its turn and goes back on the queue rather than being thrown away.
-        can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+        can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         if not can_alert(etype, event):
             if not can_alert(etype):
                 return "wait"
@@ -4120,7 +4123,7 @@ def _sd_vehicle_alert(app, cfg, state, entry, pick, *, now, secrets, time_str):
     window (early look, extended span, failed delivery) from alerting twice.
     """
     event = entry["event"]
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("vehicle", event):
         log.info("skip vehicle: cooldown active [sd]")
         monitor.audit_event(cfg, event, "vehicle", "sd", "cooldown")
@@ -4311,7 +4314,7 @@ def _finish_sd_followup(app, cam_clients, state, job, pick, error, *, now, secre
         # SD follow-up is a real user-visible alert. Record it in the same gate as
         # live sends, otherwise a person rescued from SD can be followed minutes
         # later by a duplicate motion SD alert from the same passage.
-        _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+        _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
         kept = False
         if ok:
             log.info("alert %s sent (faces=%r, desc=%r) [sd]", etype, label, description)
@@ -4390,7 +4393,7 @@ def _send_held_frame(app, cfg, state, group, *, now, secrets, time_str, reason, 
     """
     path = group["hold_path"]
     s = sampler.held_score(group)
-    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    _, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     description = _caption_describe(cfg, secrets["groq_key"], path, secrets.get("vision"))
     caption = notify.build_caption(
         monitor.TYPE_EMOJI.get("motion", "👁"), time_str(group["event"]),
@@ -4440,7 +4443,7 @@ def _rescue_expired_hold(app, cfg, state, group, *, now, secrets, time_str):
         return False
     if not os.path.exists(path):
         return False                      # review-log retention got there first
-    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("motion"):
         return False
     _send_held_frame(app, cfg, state, group, now=now, secrets=secrets, time_str=time_str,
@@ -4465,7 +4468,7 @@ def _hold_expiry_blocked(app, cfg, state, group, *, now):
         return "no_archive"               # TAPO_REVIEW_LOG_DIR unset, or the write failed
     if not os.path.exists(path):
         return "archive_missing"          # review-log retention got there first
-    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, _ = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("motion"):
         return "cooldown"
     if not state.scene_coordinator.allows(cfg.coordinator.group, cfg.name, "motion",
@@ -4554,7 +4557,7 @@ def _sampler_vehicle_alert(app, cfg, state, group, image, s, *, now, secrets, ti
     A side alert: its own cooldown and audit type (:func:`alert_gate`), it never arms the
     person cooldown nor closes the group, so the group keeps looking for the person.
     """
-    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+    can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
     if not can_alert("vehicle", group["event"]):
         log.info("skip vehicle: cooldown active [sampler]")
         monitor.audit_event(cfg, group["event"], "vehicle", "sampler", "cooldown")
@@ -4715,7 +4718,7 @@ def process_sampler(app, cam_clients, state, *, now, secrets, snapshot_for=None,
                                     reason="passage_already_alerted")
                 group["sent"] = True
                 continue
-            can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now)
+            can_alert, on_alert = alert_gate(state, cfg.name, app.alerts.cooldown, now, separate_vehicle_cooldown=cfg.separate_vehicle_cooldown)
             if (not can_alert(etype) and keeps_sampling(cfg)
                     and photo_had_person(s, cfg.scorer.threshold if score is not None else None)
                     and open_burst_entries(state, cfg.name, *group_span(group),
