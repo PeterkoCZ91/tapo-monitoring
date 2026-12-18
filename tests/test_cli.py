@@ -449,3 +449,65 @@ def test_missing_config_is_a_one_line_error(cmd, tmp_path, capsys):
     assert cli.main([cmd, missing]) == 2
     err = capsys.readouterr().err.strip().splitlines()
     assert len(err) == 1 and missing in err[0]
+
+
+def _sleeping_fleet_config(tmp_path):
+    # A doorbell that sleeps between events (every login wakes it and drains the battery)
+    # beside a camera that may be probed.
+    path = tmp_path / "cameras.yaml"
+    path.write_text(
+        "cameras:\n"
+        "  - name: bell\n    host: 203.0.113.20\n    detection:\n      sources: [batterywake]\n"
+        "  - name: lab\n    host: 203.0.113.10\n",
+        encoding="utf-8")
+    return path
+
+
+def test_probe_never_logs_in_to_a_sleeping_camera(tmp_path, capsys, monkeypatch):
+    probed = []
+    monkeypatch.setattr(cli, "_probe_camera", lambda cam, night: probed.append(cam.name) or
+                        {"health": {"status": "ok", "layers": {}}, "drift": {"counts": {}}})
+
+    assert cli.main(["probe", str(_sleeping_fleet_config(tmp_path))]) == 0
+    assert probed == ["lab"]
+    assert "bell: skipped" in capsys.readouterr().err
+
+
+def test_probe_refuses_to_target_a_sleeping_camera_by_name(tmp_path, capsys, monkeypatch):
+    probed = []
+    monkeypatch.setattr(cli, "_probe_camera", lambda cam, night: probed.append(cam.name))
+
+    assert cli.main(["probe", str(_sleeping_fleet_config(tmp_path)), "--camera", "bell"]) == 2
+    assert probed == []
+    assert "bell" in capsys.readouterr().err
+
+
+def test_learn_face_skips_a_sleeping_camera_when_none_is_named(tmp_path, capsys, monkeypatch):
+    from tapo_monitor import camera as camera_mod
+
+    hosts = []
+
+    class MockClient:
+        def getEvents(self, startTime=None, endTime=None):
+            return [{"start_time": time.time() + 1, "event_info": [{"face_id": 7}]}]
+
+    def fake_connect(factory, retries=1):
+        hosts.append(factory)
+        return MockClient(), None
+
+    monkeypatch.setattr(camera_mod, "connect", fake_connect)
+    monkeypatch.setattr(camera_mod, "tapo_factory", lambda host, *a: host)
+
+    config = _sleeping_fleet_config(tmp_path)
+    assert cli.main(["learn-face", "alice", "--config", str(config)]) == 0
+    assert hosts == ["203.0.113.10"]          # the lab camera, never the doorbell
+
+
+def test_learn_face_refuses_a_sleeping_camera_by_name(tmp_path, capsys, monkeypatch):
+    from tapo_monitor import camera as camera_mod
+
+    monkeypatch.setattr(camera_mod, "connect",
+                        lambda factory, retries=1: pytest.fail("logged in to a sleeping camera"))
+
+    config = _sleeping_fleet_config(tmp_path)
+    assert cli.main(["learn-face", "alice", "--camera", "bell", "--config", str(config)]) == 2

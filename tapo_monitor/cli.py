@@ -392,6 +392,24 @@ def _probe_camera(cfg, night):
     )
 
 
+def _no_login_reason(cam):
+    """Why an operator command must not open its own session to ``cam``, or None.
+
+    The daemon never logs in to these cameras; a login from here would wake a battery
+    camera, or talk the Tapo API to a hub child or a Reolink that does not speak it.
+    """
+    from . import reolink
+    from .config import sleeps
+
+    if sleeps(cam):
+        return "it sleeps between events and a login would wake it"
+    if "hubpoll" in cam.detection.sources:
+        return "it is read through a hub and has no login of its own"
+    if reolink.is_reolink(cam):
+        return "it is a Reolink camera"
+    return None
+
+
 def _probe(argv):
     from . import scheduling, twin
     from .config import load_config
@@ -412,6 +430,17 @@ def _probe(argv):
         if not cameras:
             print(f"No camera named {args.camera!r} in {args.config}", file=sys.stderr)
             return 2
+    reachable = []
+    for cam in cameras:
+        reason = _no_login_reason(cam)
+        if reason is None:
+            reachable.append(cam)
+        elif args.camera:
+            print(f"{cam.name}: not probed, {reason}", file=sys.stderr)
+            return 2
+        else:
+            print(f"{cam.name}: skipped, {reason}", file=sys.stderr)
+    cameras = reachable
     print(f"Probing {len(cameras)} camera(s); each opens one additional "
           f"authenticated session.", file=sys.stderr)
 
@@ -570,8 +599,16 @@ def _learn_face(argv):
             print(f"No camera named {args.camera!r} in {args.config}", file=sys.stderr)
             return 2
         cam_cfg = selected[0]
+        reason = _no_login_reason(cam_cfg)
+        if reason:
+            print(f"{cam_cfg.name}: not used, {reason}", file=sys.stderr)
+            return 2
     elif cameras:
-        cam_cfg = cameras[0]
+        usable = [c for c in cameras if _no_login_reason(c) is None]
+        if not usable:
+            print(f"No camera in {args.config} can be logged in to from here", file=sys.stderr)
+            return 2
+        cam_cfg = usable[0]
     else:
         print(f"No cameras defined in {args.config}", file=sys.stderr)
         return 2
