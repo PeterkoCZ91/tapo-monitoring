@@ -370,3 +370,24 @@ def test_box_height():
     assert recclip.box_height([10, 20, 30, 60]) == 40
     assert recclip.box_height(None) is None
     assert recclip.box_height(["x", 1, 2, 3]) is None
+
+
+def test_fetch_recording_frames_continues_into_the_next_segment():
+    seg_a = ("/r/a.mkv", 1000.0)
+    seg_b = ("/r/b.mkv", 1000.0 + recclip.SEGMENT_SECONDS)
+    calls = []
+
+    def seg_for(base, host, ts):
+        return seg_a if ts < seg_b[1] else seg_b
+
+    def extract(mkv, seg_start, event_start, span, every, out_dir, base, **k):
+        calls.append((mkv, seg_start, event_start, span, base))
+        return [f"/tmp/{len(calls)}.jpg"]
+
+    got = recclip.fetch_recording_frames(
+        cfg=None, event_start=1000.0 + 880, span=36, out_dir="/tmp", base_dir="/r",
+        segment_for=seg_for, extract=extract)
+    assert [c[0] for c in calls] == ["/r/a.mkv", "/r/b.mkv"]
+    assert calls[1][2] == seg_b[1] and calls[1][3] == 880 + 36 - recclip.SEGMENT_SECONDS
+    assert calls[0][4] != calls[1][4]
+    assert got == ["/tmp/1.jpg", "/tmp/2.jpg"]

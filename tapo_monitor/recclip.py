@@ -457,5 +457,16 @@ def fetch_recording_frames(cfg, event_start, span, out_dir,
     mkv, seg_start = seg
     base = f"rec_{int(event_start)}_{int(_time.time() * 1000)}"
     extra = {"dense": dense} if dense else {}
-    return extract(mkv, seg_start, event_start, span, RECORDING_FRAME_EVERY, out_dir, base,
-                   rotate=getattr(cfg, "rotate", 0), on_frame=on_frame, **extra)
+    rotate = getattr(cfg, "rotate", 0)
+    frames = list(extract(mkv, seg_start, event_start, span, RECORDING_FRAME_EVERY, out_dir,
+                          base, rotate=rotate, on_frame=on_frame, **extra))
+    # A window running past the segment end continues in the next segment.
+    next_start = seg_start + SEGMENT_SECONDS
+    rest = int(event_start + span - next_start)
+    if rest >= 1:
+        nxt = segment_for(base_dir, host, next_start)
+        if nxt and nxt[1] > seg_start:
+            frames += list(extract(nxt[0], nxt[1], max(next_start, nxt[1]), rest,
+                                   RECORDING_FRAME_EVERY, out_dir, base + "n",
+                                   rotate=rotate, on_frame=on_frame))
+    return frames
