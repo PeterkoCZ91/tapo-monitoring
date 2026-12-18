@@ -758,6 +758,8 @@ def apply_vehicle_alert_zones(result, zones):
                     if any(point_in_polygon(*_foot(bx, w, h), z) for z in zones)]
         except (TypeError, ValueError, IndexError):
             kept = None
+    if kept is not None and not pairs:
+        kept = None          # a vehicle score without any listed vehicle cannot be placed
     if kept is not None and len(kept) == len(pairs):
         return result
     out = dict(result)

@@ -462,3 +462,12 @@ def test_no_retry_when_budget_is_spent(monkeypatch, tmp_path):
     monkeypatch.setattr(scorer.time, "monotonic", lambda: next(ticks))
     assert scorer.score_image("http://x/score", img, timeout=18) is None
     assert len(calls) == 1
+
+
+def test_vehicle_alert_zone_drops_a_vehicle_whose_lists_are_empty():
+    # The headline score survived but the list was masked (e.g. a NaN box): it cannot be
+    # placed, so an opt-in zone must not let it through.
+    result = _with_vehicles([], [])
+    result["vehicle"] = 0.8
+    out = scorer.apply_vehicle_alert_zones(result, [RIGHT])
+    assert scorer.vehicle_score(out) == 0.0
