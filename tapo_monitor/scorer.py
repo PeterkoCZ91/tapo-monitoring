@@ -548,7 +548,7 @@ def _without_persons(result, kept, dropped, counter):
     out["person_boxes"] = [bx for _, bx in kept]
     if kept:
         best, best_box = kept[0]
-        if best < float(result.get("person", 0.0)):
+        if best <= float(result.get("person", 0.0)):
             out["person"], out["box"] = best, best_box
     else:
         # Everything the service listed was dropped; anything left is below its floor.

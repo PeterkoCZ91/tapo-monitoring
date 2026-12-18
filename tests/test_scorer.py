@@ -471,3 +471,10 @@ def test_vehicle_alert_zone_drops_a_vehicle_whose_lists_are_empty():
     result["vehicle"] = 0.8
     out = scorer.apply_vehicle_alert_zones(result, [RIGHT])
     assert scorer.vehicle_score(out) == 0.0
+
+
+def test_ignore_zone_tie_moves_the_box_off_the_dropped_person():
+    result = _zoned([0.9, 0.9], [[5, 260, 60, 330], [500, 100, 560, 300]], person=0.9)
+    out = scorer.apply_ignore_zones(result, [SACKS])
+    assert out["person_boxes"] == [[500, 100, 560, 300]]
+    assert out["box"] == [500, 100, 560, 300]
