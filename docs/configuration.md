@@ -767,10 +767,10 @@ weather needs the top-level `location:` block — without it the weather check i
 
 ```yaml
 location: {lat: 50.0, lon: 14.0, tz: Europe/Prague}   # example values
-weather: {clear_delay: 1800}
 
 cameras:
   - name: garden
+    weather: {clear_delay: 1800}   # per camera, not top level
     light_trigger:
       window: "21:00-06:00"
       types: [person]

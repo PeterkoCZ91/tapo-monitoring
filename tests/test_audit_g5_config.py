@@ -158,3 +158,19 @@ def test_c12_night_only_with_other_schedules_loads(schedule):
     data = _minimal()
     data["cameras"][0].update(night_only=True, schedule=schedule)
     assert cfg.load_config_from_dict(data).cameras[0].night_only is True
+
+
+# -- C11: the light_trigger example in configuration.md must load -----------------------
+
+def test_c11_light_trigger_doc_example_loads():
+    import re
+    from pathlib import Path
+
+    import yaml
+    text = (Path(__file__).resolve().parent.parent / "docs" / "configuration.md").read_text()
+    section = text.split("### White lamp vetoes (`light_trigger`)", 1)[1]
+    block = re.search(r"```yaml\n(.*?)```", section, re.S).group(1)
+    data = yaml.safe_load(block)
+    data["cameras"][0].setdefault("host", "192.0.2.50")
+    app = cfg.load_config_from_dict(data)
+    assert app.cameras[0].light_trigger.weather == "veto"
