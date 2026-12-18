@@ -275,3 +275,25 @@ def test_snapshot_without_recording_uses_camera_time(tmp_path):
     client = _one_event_client(clock, tc=7, recs=False)
     jobs, _, _ = _run(_cfg(), client, clock, T0, tmp_path, snapshot=_snap_ok(calls))
     assert calls == [T0 + 10 - 7] and len(jobs[0].frames) == 1
+
+
+def test_collect_closes_the_client_it_opened(tmp_path, monkeypatch):
+    from tapo_monitor import camera
+
+    closed = []
+    monkeypatch.setattr(camera, "close_client", closed.append)
+    clock = Clock()
+    client = _one_event_client(clock)
+
+    _run(_cfg(), client, clock, T0, tmp_path)
+    assert closed == [client]            # the jobs hold files, not the client
+
+    closed.clear()
+
+    class Boom(FakeClient):
+        def getEvents(self, s, e):
+            raise RuntimeError("nope")
+
+    broken = Boom(clock, [])
+    _run(_cfg(), broken, clock, T0, tmp_path)
+    assert closed == [broken]            # also when collecting stops early

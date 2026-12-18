@@ -217,6 +217,20 @@ def collect(cfg, client_factory, cursor, *, now=time.time, sleep=time.sleep,
         log.info("battery camera %s: login failed after wake (%s), giving up",
                  cfg.name, type(exc).__name__)
         return [], cursor
+    try:
+        return _collect_with(cfg, bw, client, cursor, now, sleep, poll, download, extract,
+                             job_dir, snapshot, battery_seen)
+    finally:
+        # Every wake logs in once. The jobs it returns hold files only (the clip is
+        # already downloaded), so the session and its event loop can go now; left to the
+        # garbage collector they pile up with every ring of the bell.
+        from . import camera
+
+        camera.close_client(client)
+
+
+def _collect_with(cfg, bw, client, cursor, now, sleep, poll, download, extract, job_dir,
+                  snapshot, battery_seen):
     jobs: list[Job] = []
     try:
         tc = int(client.getTimeCorrection() or 0)
