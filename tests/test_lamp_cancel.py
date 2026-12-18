@@ -154,6 +154,8 @@ def test_cancel_hook_failure_does_not_break_audit(monkeypatch, caplog):
     with caplog.at_level(logging.INFO):
         _drop(_cfg())
     assert "audit camera=" in caplog.text
+    # The failure is not swallowed silently: a lamp that stays on has to leave a trace.
+    assert "lamp cancel hook failed" in caplog.text
 
 
 def _run_trigger(light_trigger):

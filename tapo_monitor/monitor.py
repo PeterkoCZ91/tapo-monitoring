@@ -185,8 +185,9 @@ def _lamp_cancel_hook(cfg, event, etype, path, action, reason=None):
                 and reason in _LAMP_CANCEL_REASONS):
             camera.cancel_triggered_lamp(cfg.name, start, "drop on " + path,
                                          grace=float(getattr(lt, "cancel_grace", 0) or 0))
-    except Exception:  # noqa: BLE001 - never delay or break an alert
-        pass
+    except Exception as exc:  # noqa: BLE001 - never delay or break an alert
+        log.warning("light_trigger: lamp cancel hook failed for %s: %s", cfg.name,
+                    logsafe.describe(exc))
 
 
 def audit_event(cfg, event, etype, path, action, *, score=None, threshold=None,
