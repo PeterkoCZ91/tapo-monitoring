@@ -415,3 +415,10 @@ class TestLoadTrust:
     def test_invalid(self, extra):
         with pytest.raises(scorer_service.EnsembleConfigError):
             self.load(**extra)
+
+
+def test_neither_cap_never_goes_negative_for_a_tiny_host_threshold():
+    cfg = scorer_service.EnsembleConfig(low=0.001, trust=0.002, host=0.005)
+    reply, used = scorer_service.combine_ensemble(cfg, {"person": 0.0}, {"person": 0.0})
+    assert used == "neither"
+    assert reply["person"] >= 0.0

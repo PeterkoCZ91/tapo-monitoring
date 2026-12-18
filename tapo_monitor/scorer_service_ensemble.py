@@ -130,7 +130,7 @@ def combine_ensemble(config, primary, shadow):
         used = "primary"
     else:
         used = "neither"
-        cap = config.host - 0.01
+        cap = max(0.0, config.host - 0.01)
         reply["person"] = round(min(max(p, s), cap), 4)
         scores = reply.get("person_scores")
         if isinstance(scores, list):
