@@ -112,7 +112,8 @@ def reading(api_json, fog_visibility=None):
 
 def is_wet(precip, other_wet, threshold=PRECIP_THRESHOLD):
     """Judge a :func:`reading` against one camera's precipitation threshold (mm)."""
-    return bool(other_wet) or precip >= threshold
+    # A threshold of 0 means "any rain", not "always wet": dry air reads 0 >= 0.
+    return bool(other_wet) or (precip > 0 and precip >= threshold)
 
 
 def parse_precip(api_json, threshold=PRECIP_THRESHOLD, fog_visibility=None):

@@ -171,3 +171,8 @@ def test_cache_written_by_the_previous_release_is_still_read(tmp_path, monkeypat
     (tmp_path / "c").write_text("1000,1", encoding="ascii")      # old "ts,verdict" format
 
     assert weather.is_raining_now(1010, cache_path=cache, lat=1.0, lon=1.0) is True
+
+
+def test_zero_threshold_means_any_rain_not_always_wet():
+    assert weather.parse_precip({"current": {"precipitation": 0}}, 0) is False
+    assert weather.parse_precip({"current": {"precipitation": 0.01}}, 0) is True
