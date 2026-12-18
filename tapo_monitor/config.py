@@ -1063,6 +1063,8 @@ def _scorer(data, where):
         raise ConfigError(f"{where}: scorer threshold must be between 0 and 1")
     if tiles < 1:
         raise ConfigError(f"{where}: scorer tiles must be >= 1")
+    if timeout < 1:
+        raise ConfigError(f"{where}: scorer timeout must be >= 1 second")
     token_env = d.get("token_env")
     if token_env is not None and not (isinstance(token_env, str)
                                       and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
@@ -1534,6 +1536,8 @@ def _rtsp_options(data, where):
                                {"ping", "tcp"}, "reachability", where)
     rtsp_port = _coerced_int(data, "rtsp_port", 554, where)
     rtsp_timeout = _coerced_int(data, "rtsp_timeout", 15, where)
+    if rtsp_timeout < 1:
+        raise ConfigError(f"{where}: 'rtsp_timeout' must be >= 1 second")
     return {"reachability": reachability, "rtsp_port": rtsp_port, "rtsp_timeout": rtsp_timeout}
 
 

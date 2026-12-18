@@ -1827,3 +1827,16 @@ def test_light_trigger_cancel_on_drop_needs_software_mode_and_valid_values():
                   {"window": "00:30-04:30", "cancel_grace": 9999}):
         with pytest.raises(cfg.ConfigError):
             cfg.load_config_from_dict({"cameras": [dict(base, light_trigger=light)]})
+
+
+@pytest.mark.parametrize("value", [0, -3])
+def test_scorer_timeout_below_one_second_is_refused(value):
+    # urlopen(timeout=0) fails at once, so every frame would pass unscored.
+    with pytest.raises(cfg.ConfigError, match="timeout"):
+        _cred_cam(scorer={"url": "http://127.0.0.1:8765/score", "timeout": value})
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_rtsp_timeout_below_one_second_is_refused(value):
+    with pytest.raises(cfg.ConfigError, match="rtsp_timeout"):
+        _cred_cam(rtsp_timeout=value)
