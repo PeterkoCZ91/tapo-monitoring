@@ -1852,3 +1852,22 @@ def test_detection_sources_must_include_one_that_produces_events(sources):
 def test_detection_sources_keep_research_sources_beside_a_real_one():
     cam = _cred_cam(detection={"sources": ["getevents", "onvif", "motion"]})
     assert cam.detection.sources == ["getevents", "onvif", "motion"]
+
+
+@pytest.mark.parametrize("location", [
+    {"lat": "abc", "lon": 14.0, "tz": "Europe/Prague"},
+    {"lat": 999, "lon": 14.0, "tz": "Europe/Prague"},
+    {"lat": 50.0, "lon": -181, "tz": "Europe/Prague"},
+    {"lat": 50.0, "lon": 14.0, "tz": "Nope/Zone"},
+    {"lat": True, "lon": 14.0, "tz": "Europe/Prague"},
+])
+def test_a_bad_location_is_refused_not_silently_replaced_by_the_clock(location):
+    with pytest.raises(cfg.ConfigError, match="location"):
+        cfg.load_config_from_dict({"location": location,
+                                   "cameras": [{"name": "a", "host": "203.0.113.10"}]})
+
+
+def test_a_location_on_the_equator_or_the_prime_meridian_is_a_location():
+    app = cfg.load_config_from_dict({"location": {"lat": 0, "lon": 0, "tz": "UTC"},
+                                     "cameras": [{"name": "a", "host": "203.0.113.10"}]})
+    assert (app.location.lat, app.location.lon) == (0, 0)

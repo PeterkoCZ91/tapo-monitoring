@@ -78,7 +78,9 @@ def _is_night_astral(now=None, location=None):
     lat_env = lat_env if lat_env is not None else os.getenv("NIGHT_LAT")
     lon_env = lon_env if lon_env is not None else os.getenv("NIGHT_LON")
     tz_name = tz_name or os.getenv("NIGHT_TZ")
-    if not (lat_env and lon_env and tz_name):
+    # 0 is a real coordinate (the equator, the prime meridian), so test for "missing",
+    # not for falsy.
+    if lat_env in (None, "") or lon_env in (None, "") or not tz_name:
         raise RuntimeError("NIGHT_LAT/NIGHT_LON/NIGHT_TZ not set")
     lat = float(lat_env)
     lon = float(lon_env)

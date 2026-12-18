@@ -1,6 +1,6 @@
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -111,3 +111,17 @@ def test_is_night_uses_config_location_before_environment(monkeypatch):
     monkeypatch.setenv("NIGHT_TZ", "UTC")
     location = Location(lat=50.0, lon=14.0, tz="Europe/Prague")
     assert scheduling.is_night(datetime(2026, 7, 26, 12, 0), location=location) is False
+
+
+def test_zero_latitude_and_longitude_use_the_sun_not_the_clock(monkeypatch):
+    from types import SimpleNamespace
+
+    for var in ("NIGHT_LAT", "NIGHT_LON", "NIGHT_TZ", "NIGHT_FORCE_HHMM"):
+        monkeypatch.delenv(var, raising=False)
+    where = SimpleNamespace(lat=0.0, lon=0.0, tz="UTC")
+    noon = datetime(2026, 6, 21, 12, 0, tzinfo=timezone.utc)
+    # The 22:00-06:00 clock fallback would call 05:00 night; at the equator it is already day.
+    five = datetime(2026, 6, 21, 5, 30, tzinfo=timezone.utc)
+    assert scheduling.is_night(noon, location=where) is False
+    assert scheduling.is_night(five, location=where) is True      # sunrise ~06:00 at lon 0
+    assert scheduling._is_night_astral(noon, where) is False      # no "not set" error

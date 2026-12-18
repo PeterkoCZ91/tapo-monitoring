@@ -862,6 +862,34 @@ def _weather(data, where):
     )
 
 
+def _location(data):
+    """The ``location`` block: coordinates in range and a real IANA zone, or a ConfigError.
+
+    A wrong value used to load and make every day/night decision silently fall back to
+    the fixed clock hours.
+    """
+    if not isinstance(data, dict):
+        raise ConfigError("'location' must be a mapping")
+    values = {}
+    for key, low, high in (("lat", -90, 90), ("lon", -180, 180)):
+        value = data.get(key)
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(f"location.{key} must be a number, got {value!r}")
+            if not low <= value <= high:
+                raise ConfigError(f"location.{key} must be between {low} and {high}")
+        values[key] = value
+    tz = data.get("tz")
+    if tz is not None:
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(str(tz))
+        except Exception:  # noqa: BLE001 - ZoneInfo raises several types for a bad key
+            raise ConfigError(f"location.tz must be an IANA zone name, got {tz!r}") from None
+    return Location(lat=values["lat"], lon=values["lon"], tz=tz)
+
+
 def _detection(data, where):
     d = data or {}
     sources = d.get("sources", ["getevents"])
@@ -2069,7 +2097,7 @@ def load_config_from_dict(data) -> AppConfig:
     _check_camera_order(cameras)
 
     loc = data.get("location") or {}
-    location = Location(lat=loc.get("lat"), lon=loc.get("lon"), tz=loc.get("tz"))
+    location = _location(loc)
     if location.lat is None or location.lon is None:
         for cam in cameras:
             if cam.light_trigger.enabled and cam.light_trigger.weather == "veto":
