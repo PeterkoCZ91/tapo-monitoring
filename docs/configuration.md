@@ -315,7 +315,7 @@ cloud_password_env: CAM_CLOUD_PASSWORD
 
 rtsp_user_env: CAM_RTSP_USER
 rtsp_password_env: CAM_RTSP_PASSWORD
-rtsp_port: 554
+rtsp_port: 554                  # 1-65535
 rtsp_stream: stream1
 rtsp_timeout: 15
 rotate: 0
@@ -743,7 +743,7 @@ weather:
   motion_rain: 20
   precip_threshold: 0.1
   clear_delay: 1800
-  poll_interval: 900
+  poll_interval: 900            # seconds, at least 1
   storm_park: false
 ```
 
@@ -925,8 +925,8 @@ clip_source: null       # reolink_sd: Reolink clip (with audio) from the SD card
   `clip_pre_roll`.
   The full guide, with the recorder contract, log lines and troubleshooting, is
   [Alert video clips](alert-clips.md).
-- `sd_span_cap` bounds the event window downloaded/scanned.
-- `sd_motion_span_cap` bounds the first window for unconfirmed motion/PIR; one empty
+- `sd_span_cap` bounds the event window downloaded/scanned (whole seconds, at least 1).
+- `sd_motion_span_cap` (whole seconds, at least 1) bounds the first window for unconfirmed motion/PIR; one empty
   result retries with `sd_span_cap`. Confirmed person events use the full window directly.
 - `sd_motion` also gives PIR-backed bare motion a second chance; it can be expensive.
 - `sd_jobs_per_tick` adds per-camera backpressure for slow hosts.
@@ -1373,7 +1373,7 @@ events with `tapo-monitor replay --compare` first (see [observability](observabi
 
 - `threshold` is the minimum **person** confidence from 0 to 1; animal confidence never
   triggers an alert.
-- `tiles: 1` scores only the whole frame; larger values also score a grid.
+- `tiles: 1` scores only the whole frame; larger values (up to 8) also score a grid.
 - `crop_to_subject` uses the best returned person box and safely falls back to the full
   frame. Set `crop_from_native: true` as well: the zoom is then cut from the camera's native
   HD frame, not the delivery-width (or SD-card) frame. A crop from a small frame has too few

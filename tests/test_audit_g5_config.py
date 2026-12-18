@@ -88,3 +88,42 @@ def test_c8_selfcheck_names_the_config_problem(tmp_path, capsys):
     path.write_text("cameras: [\n", encoding="utf-8")
     cli.main(["selfcheck", str(path)])
     assert "at line" in capsys.readouterr().out
+
+
+# -- C9: ranges, bools and truncation ---------------------------------------------------
+
+@pytest.mark.parametrize("patch", [
+    lambda c: c.update(person_sensitivity=500),
+    lambda c: c.update(person_sensitivity=-1),
+    lambda c: c.update(person_sensitivity=True),
+    lambda c: c.update(person_sensitivity=40.5),
+    lambda c: c.update(rtsp_port=0),
+    lambda c: c.update(rtsp_port=99999),
+    lambda c: c.update(rtsp_port=True),
+    lambda c: c.update(sd_span_cap=-5),
+    lambda c: c.update(sd_span_cap=2.9),
+    lambda c: c.update(sd_motion_span_cap=0),
+    lambda c: c.update(weather={"poll_interval": 0}),
+    lambda c: c.update(weather={"poll_interval": -5}),
+    lambda c: c.update(weather={"poll_interval": True}),
+    lambda c: c.update(scorer={"tiles": 100}),
+    lambda c: c.update(scorer={"tiles": True}),
+    lambda c: c.update(person_sensitivity=float("nan")),
+])
+def test_c9_out_of_range_values_are_refused(patch):
+    data = _minimal()
+    patch(data["cameras"][0])
+    with pytest.raises(cfg.ConfigError, match="front"):
+        cfg.load_config_from_dict(data)
+
+
+def test_c9_ordinary_values_still_load():
+    data = _minimal()
+    data["cameras"][0].update(person_sensitivity=0, rtsp_port=8554, sd_span_cap=120,
+                              sd_motion_span_cap=48, weather={"poll_interval": 900},
+                              scorer={"tiles": 2})
+    cam = cfg.load_config_from_dict(data).cameras[0]
+    assert (cam.person_sensitivity, cam.rtsp_port, cam.sd_span_cap) == (0, 8554, 120)
+    data["cameras"][0].update(person_sensitivity="55", rtsp_port="554")
+    cam = cfg.load_config_from_dict(data).cameras[0]
+    assert (cam.person_sensitivity, cam.rtsp_port) == (55, 554)

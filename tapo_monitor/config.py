@@ -719,6 +719,27 @@ def _check_bool(value, key, where):
     return value
 
 
+def _int_in_range(value, key, where, minimum=None, maximum=None):
+    """An integer option: refuse bools, NaN/inf, fractions (2.9 would become 2) and values
+    outside ``minimum``..``maximum``. A numeric string such as ``"554"`` is still read as
+    the number it spells."""
+    if isinstance(value, bool):
+        raise ConfigError(f"{where}: '{key}' must be an integer, got {value!r}")
+    if isinstance(value, float):
+        if not math.isfinite(value) or value != int(value):
+            raise ConfigError(f"{where}: '{key}' must be a whole number, got {value!r}")
+        value = int(value)
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ConfigError(f"{where}: '{key}' must be an integer, got {value!r}") from None
+    if minimum is not None and number < minimum:
+        raise ConfigError(f"{where}: '{key}' must be >= {minimum}, got {number}")
+    if maximum is not None and number > maximum:
+        raise ConfigError(f"{where}: '{key}' must be <= {maximum}, got {number}")
+    return number
+
+
 def _check_number(section, key, default, where, minimum=1):
     """Integer option of a section: reject non-numbers, bools and values below ``minimum``."""
     value = section.get(key, default)
@@ -857,7 +878,8 @@ def _weather(data, where):
         motion_rain=int(d.get("motion_rain", 20)),
         precip_threshold=float(d.get("precip_threshold", 0.1)),
         clear_delay=int(d.get("clear_delay", 1800)),
-        poll_interval=int(d.get("poll_interval", 900)),
+        poll_interval=_int_in_range(d.get("poll_interval", 900), "weather.poll_interval",
+                                    where, minimum=1),
         storm_park=_check_bool(d.get("storm_park", False), "weather.storm_park", where),
     )
 
@@ -1091,13 +1113,11 @@ def _scorer(data, where):
     try:
         threshold = float(d.get("threshold", 0.4))
         timeout = int(d.get("timeout", 10))
-        tiles = int(d.get("tiles", 1))
     except (TypeError, ValueError):
         raise ConfigError(f"{where}: scorer threshold/timeout/tiles must be numbers") from None
     if not 0.0 <= threshold <= 1.0:
         raise ConfigError(f"{where}: scorer threshold must be between 0 and 1")
-    if tiles < 1:
-        raise ConfigError(f"{where}: scorer tiles must be >= 1")
+    tiles = _int_in_range(d.get("tiles", 1), "scorer.tiles", where, minimum=1, maximum=8)
     if timeout < 1:
         raise ConfigError(f"{where}: scorer timeout must be >= 1 second")
     token_env = d.get("token_env")
@@ -1569,7 +1589,8 @@ def _rtsp_options(data, where):
     """Validate reachability and the RTSP port/timeout."""
     reachability = _check_enum(data.get("reachability", "ping"),
                                {"ping", "tcp"}, "reachability", where)
-    rtsp_port = _coerced_int(data, "rtsp_port", 554, where)
+    rtsp_port = _int_in_range(data.get("rtsp_port", 554), "rtsp_port", where,
+                              minimum=1, maximum=65535)
     rtsp_timeout = _coerced_int(data, "rtsp_timeout", 15, where)
     if rtsp_timeout < 1:
         raise ConfigError(f"{where}: 'rtsp_timeout' must be >= 1 second")
@@ -1984,14 +2005,17 @@ def _camera_body(data, index):
         rtsp_user_env=data.get("rtsp_user_env"),
         rtsp_password_env=data.get("rtsp_password_env"),
         **rtsp,
-        sd_motion_span_cap=int(data["sd_motion_span_cap"]) if data.get("sd_motion_span_cap") is not None else None,
+        sd_motion_span_cap=(_int_in_range(data["sd_motion_span_cap"], "sd_motion_span_cap",
+                                          where, minimum=1)
+                            if data.get("sd_motion_span_cap") is not None else None),
         rtsp_stream=data.get("rtsp_stream", "h264Preview_01_main"
                              if "reolink" in detection.sources else "stream1"),
         rtsp_keyframes_only=rtsp_keyframes_only,
         reolink_triggers=reolink_triggers,
         rotate=rotate,
         sd_snapshot=_check_bool(data.get("sd_snapshot", False), "sd_snapshot", where),
-        sd_span_cap=int(data["sd_span_cap"]) if data.get("sd_span_cap") is not None else None,
+        sd_span_cap=(_int_in_range(data["sd_span_cap"], "sd_span_cap", where, minimum=1)
+                     if data.get("sd_span_cap") is not None else None),
         sd_motion=_check_bool(data.get("sd_motion", False), "sd_motion", where),
         telegram_alerts=_check_bool(data.get("telegram_alerts", True), "telegram_alerts", where),
         outage_notices=_check_bool(data.get("outage_notices", True), "outage_notices", where),
@@ -2005,7 +2029,9 @@ def _camera_body(data, index):
         sd_early_look=_check_bool(data.get("sd_early_look", False), "sd_early_look", where),
         **sd,
         **clip,
-        person_sensitivity=int(data["person_sensitivity"]) if data.get("person_sensitivity") is not None else None,
+        person_sensitivity=(_int_in_range(data["person_sensitivity"], "person_sensitivity",
+                                          where, minimum=0, maximum=100)
+                            if data.get("person_sensitivity") is not None else None),
         night_only=_check_bool(data.get("night_only", False), "night_only", where),
         quiet_hours=quiet_hours,
         night_vision=night_vision,
