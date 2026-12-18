@@ -690,3 +690,9 @@ def test_clip_caption_leaves_short_captions_alone():
     assert notify.clip_caption("hi") == "hi"
     assert len(notify.clip_caption("y" * 1024)) == 1024
     assert len(notify.clip_caption("y" * 1025)) == 1024
+
+
+def test_should_send_alert_after_the_clock_steps_back():
+    assert notify.should_send_alert(1000.0, 400.0, 300) is True
+    assert notify.should_send_alert(1000.0, 1100.0, 300) is False
+    assert notify.should_send_alert(1000.0, 1300.0, 300) is True

@@ -256,6 +256,8 @@ def should_send_alert(last_alert_ts, now, cooldown):
     """
     if last_alert_ts is None:
         return True
+    if now < last_alert_ts:
+        return True                     # the clock stepped back: the cooldown is over
     return now - last_alert_ts >= cooldown
 
 
