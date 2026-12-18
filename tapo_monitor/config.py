@@ -302,7 +302,7 @@ class CameraConfig:
     # Opt-in failover candidates (``host:`` given as a list): ``host`` stays the first
     # one, ``hosts`` holds all of them, empty for the usual scalar. ``active_host`` is the
     # address currently in use; set only at runtime, read through ``camera.active_host``.
-    hosts: tuple[str, ...] = ()
+    hosts: tuple[str, ...] = field(default=(), metadata={"runtime_only": True})
     active_host: str | None = field(default=None, repr=False, compare=False,
                                     metadata={"runtime_only": True})
     # Opt-in MAC rediscovery: the camera's MAC (lowercase, colon-separated). A camera that

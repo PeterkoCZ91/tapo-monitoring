@@ -127,3 +127,19 @@ def test_c9_ordinary_values_still_load():
     data["cameras"][0].update(person_sensitivity="55", rtsp_port="554")
     cam = cfg.load_config_from_dict(data).cameras[0]
     assert (cam.person_sensitivity, cam.rtsp_port) == (55, 554)
+
+
+# -- C10: 'hosts' is not a config key ---------------------------------------------------
+
+def test_c10_hosts_key_is_refused_as_unknown():
+    data = _minimal()
+    data["cameras"][0]["hosts"] = ["192.0.2.50", "192.0.2.51"]
+    with pytest.raises(cfg.ConfigError, match="hosts"):
+        cfg.load_config_from_dict(data)
+
+
+def test_c10_host_list_still_gives_failover_addresses():
+    data = _minimal()
+    data["cameras"][0]["host"] = ["192.0.2.50", "192.0.2.51"]
+    assert cfg.load_config_from_dict(data).cameras[0].hosts == ("192.0.2.50", "192.0.2.51")
+
