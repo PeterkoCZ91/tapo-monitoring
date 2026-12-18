@@ -797,3 +797,24 @@ def test_hub_drop_below_threshold_goes_to_review_log(monkeypatch, tmp_path):
     assert len(list(review.glob("gate_drop*.jpg"))) == 1
     record = json.loads((review / "index.jsonl").read_text())
     assert record["incident"] == "gate-1100" and record["event_start"] == 1100
+
+
+def test_hubpoll_pass_saves_cursor_when_the_pending_retry_raises(monkeypatch, tmp_path):
+    from tapo_monitor import daemon_hub
+
+    counter = _CountingNotify()
+    monkeypatch.setattr(daemon.notify, "send_photo", counter.send_photo)
+    app = _hub_app()
+    path = str(tmp_path / "hub_cursor.json")
+    state = daemon.MonitorState()
+    state.hub_cursor_path = path
+    state.pending_hub = [{"stub": True}]
+
+    def boom(*a, **k):
+        raise RuntimeError("retry blew up")
+
+    monkeypatch.setattr(daemon_hub, "process_pending_hub", boom)
+    daemon.run_hubpoll_pass(app, {}, state, now=1000, secrets=_hub_secrets(),
+                            hub_for=_hub_for(_FakeHub()), frame_for=_frames(tmp_path),
+                            clip_frame_for=_clip_frames(tmp_path))
+    assert json.load(open(path))["cursor"] == {"gate": 1000}

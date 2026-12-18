@@ -344,7 +344,10 @@ def run_hubpoll_pass(app: AppConfig, cam_clients, state: MonitorState, *, now, s
                              hub_for=hub_for)
     finally:
         if state.pending_hub:
-            process_pending_hub(app, state, now=now, secrets=secrets)
+            try:
+                process_pending_hub(app, state, now=now, secrets=secrets)
+            except Exception:  # noqa: BLE001 - must not skip the cursor save below
+                log.exception("hub: retrying queued alerts failed")
         if state.hub_cursor != cursor_before:
             # The queue first: a crash between the two writes replays a clip (it is queued
             # once anyway); the other order would lose it.
