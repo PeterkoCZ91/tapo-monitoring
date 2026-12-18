@@ -655,3 +655,38 @@ def test_send_text_gives_up_after_one_retry(monkeypatch):
                             urllib.error.URLError("down")))
     assert notify.send_text("t", "c", "digest") is False
     assert len(posts) == 2
+
+
+def _capture_bodies(monkeypatch):
+    bodies = []
+
+    class _Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"ok":true,"result":{"message_id":1}}'
+
+    def fake(req, timeout=None):
+        bodies.append(req.data.decode(errors="replace"))
+        return _Resp()
+
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake)
+    return bodies
+
+
+def test_overlong_caption_is_cut_for_photo_album_and_video(monkeypatch):
+    bodies = _capture_bodies(monkeypatch)
+    long = "x" * 3000
+    assert notify._post_photo("t", "c", b"img", long)
+    assert notify._post_album("t", "c", [b"a", b"b"], long)
+    assert notify._post_video("t", "c", b"vid", long, None, 10, None, None, None)
+    assert len(bodies) == 3
+    for body in bodies:
+        assert "x" * 1024 not in body
+        assert "x" * 1000 in body
+
+
+def test_clip_caption_leaves_short_captions_alone():
+    assert notify.clip_caption("hi") == "hi"
+    assert len(notify.clip_caption("y" * 1024)) == 1024
+    assert len(notify.clip_caption("y" * 1025)) == 1024

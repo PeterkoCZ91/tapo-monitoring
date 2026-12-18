@@ -35,6 +35,19 @@ TELEGRAM_RETRY_AFTER_MAX = 10.0
 UNCONFIRMED = "unconfirmed"
 
 
+# Telegram rejects a photo/album/video caption longer than this many characters (400),
+# and a caption that is rejected every time loses the alert for good.
+CAPTION_MAX = 1024
+
+
+def clip_caption(caption):
+    """``caption`` cut to Telegram's limit, ending in an ellipsis when it was shortened."""
+    caption = caption or ""
+    if len(caption) <= CAPTION_MAX:
+        return caption
+    return caption[:CAPTION_MAX - 1].rstrip() + "…"
+
+
 _rate = threading.local()
 
 
@@ -328,6 +341,7 @@ def telegram_reachable(token, timeout=5):
 
 def _post_photo(token, chat_id, image, caption, record_id=True):
     """POST one photo to Telegram. Returns True on success, False on any failure."""
+    caption = clip_caption(caption)
     try:
         boundary = "tapoMonitorBoundary"
         body = (
@@ -349,6 +363,7 @@ def _post_photo(token, chat_id, image, caption, record_id=True):
 
 def _post_album(token, chat_id, images, caption):
     """POST several photos as one Telegram album (sendMediaGroup). True on success."""
+    caption = clip_caption(caption)
     try:
         boundary = "tapoMonitorBoundary"
         media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(images))]
@@ -455,6 +470,7 @@ def send_album(token, chat_id, image_paths, caption, camera=None, scores=None,
 def _post_video(token, chat_id, video, caption, reply_to, timeout, width, height,
                 duration):
     """POST one MP4 to Telegram (sendVideo). Returns True on success, False otherwise."""
+    caption = clip_caption(caption)
     try:
         # Random boundary: unlike a JPEG, a 30 s clip is large enough that a fixed string
         # could plausibly occur in it.
