@@ -245,7 +245,11 @@ def capture_rtsp(rtsp_url, out_dir="/tmp", timeout=15, _run=subprocess.run, rota
     remove the orphan on every failure path, so repeated timeouts don't leak
     ``snap_*.jpg`` into /tmp until it fills.
     """
-    out_path = _unique_snap_path(out_dir)
+    try:
+        out_path = _unique_snap_path(out_dir)
+    except OSError:
+        log.debug("cannot create a snapshot file in %s", out_dir, exc_info=True)
+        return None
     try:
         _run(
             ffmpeg_args(rtsp_url, out_path, rotate=rotate, scale=scale,
@@ -290,7 +294,11 @@ def capture_go2rtc(src, out_dir="/tmp", timeout=15, host=GO2RTC_HOST, port=GO2RT
     neither may leave a zero-byte ``snap_*.jpg`` behind, which is what once filled /tmp on
     the RTSP path.
     """
-    out_path = _unique_snap_path(out_dir)
+    try:
+        out_path = _unique_snap_path(out_dir)
+    except OSError:
+        log.debug("cannot create a snapshot file in %s", out_dir, exc_info=True)
+        return None
     try:
         body = _fetch(go2rtc_frame_url(src, host=host, port=port), timeout)
     except Exception:  # noqa: BLE001 - a sleeping camera is a routine miss, not an error

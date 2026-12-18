@@ -409,3 +409,13 @@ def test_clip_frames_do_not_overwrite_each_other_at_same_clock_time(monkeypatch,
     second = snapshot.frame_from_clip(str(clip), out_dir=str(tmp_path), _run=extract)
     assert first != second
     assert os.path.exists(first) and os.path.exists(second)
+
+
+def test_capture_rtsp_returns_none_when_out_dir_is_missing(tmp_path):
+    assert snapshot.capture_rtsp("rtsp://x", out_dir=str(tmp_path / "gone"),
+                                 _run=lambda *a, **k: None) is None
+
+
+def test_capture_go2rtc_returns_none_when_out_dir_is_missing(tmp_path):
+    assert snapshot.capture_go2rtc("cam", out_dir=str(tmp_path / "gone"),
+                                   _fetch=lambda url, timeout: b"jpg") is None
