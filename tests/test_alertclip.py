@@ -41,7 +41,7 @@ def test_clip_options_rejected(key, bad):
         _camera(**{key: bad})
 
 
-@pytest.mark.parametrize("sources", [["lastalarm"], ["reolink"], ["hubpoll"], ["onvif"]])
+@pytest.mark.parametrize("sources", [["lastalarm"], ["reolink"], ["hubpoll"]])
 def test_clip_video_needs_a_card_camera(sources):
     extra = {"hub_host": "203.0.113.20", "go2rtc_src": "x"} if sources == ["hubpoll"] else {}
     with pytest.raises(cfg.ConfigError, match="clip_video"):
@@ -562,7 +562,7 @@ def test_clip_source_default_none_and_validated():
     with pytest.raises(cfg.ConfigError, match="clip_source"):
         _reolink(clip_source="sd")
     with pytest.raises(cfg.ConfigError, match="needs detection source 'reolink'"):
-        _camera(detection={"sources": ["onvif"]}, clip_source="reolink_sd")
+        _camera(detection={"sources": ["getevents"]}, clip_source="reolink_sd")
 
 
 def test_reolink_sd_is_due_like_a_card_clip_even_with_a_recorder():

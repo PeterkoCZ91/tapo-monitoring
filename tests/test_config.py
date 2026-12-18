@@ -1840,3 +1840,15 @@ def test_scorer_timeout_below_one_second_is_refused(value):
 def test_rtsp_timeout_below_one_second_is_refused(value):
     with pytest.raises(cfg.ConfigError, match="rtsp_timeout"):
         _cred_cam(rtsp_timeout=value)
+
+
+@pytest.mark.parametrize("sources", [[], ["motion"], ["onvif"], ["onvif", "motion"]])
+def test_detection_sources_must_include_one_that_produces_events(sources):
+    # onvif and motion are research-only: a camera with nothing else never raises an event.
+    with pytest.raises(cfg.ConfigError, match="detection.sources"):
+        _cred_cam(detection={"sources": sources})
+
+
+def test_detection_sources_keep_research_sources_beside_a_real_one():
+    cam = _cred_cam(detection={"sources": ["getevents", "onvif", "motion"]})
+    assert cam.detection.sources == ["getevents", "onvif", "motion"]

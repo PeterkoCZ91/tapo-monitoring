@@ -29,6 +29,8 @@ SCHEDULES = {"astral", "always_night", "always_day"}
 WEATHER_STRATEGIES = {"none", "disable_tracking", "lower_sensitivity"}
 DETECTION_SOURCES = {"onvif", "getevents", "motion", "hubpoll", "lastalarm", "reolink",
                      "batterywake"}
+# The sources the daemon actually reads events from; onvif and motion are research-only.
+EVENT_SOURCES = {"getevents", "hubpoll", "lastalarm", "reolink", "batterywake"}
 SMARTTRACK_KINDS = {"people", "vehicle", "pet", "baby"}
 SNAPSHOT_SOURCES = {"rtsp", "sd"}
 LIGHT_TRIGGER_TYPES = {"person", "motion", "pet", "tamper", "vehicle"}
@@ -864,6 +866,10 @@ def _detection(data, where):
     d = data or {}
     sources = d.get("sources", ["getevents"])
     _check_subset(sources, DETECTION_SOURCES, "detection.sources", where)
+    if not EVENT_SOURCES.intersection(sources):
+        raise ConfigError(f"{where}: detection.sources needs at least one of "
+                          f"{', '.join(sorted(EVENT_SOURCES))}; 'onvif' and 'motion' "
+                          "raise no events on their own")
     if "batterywake" in sources and len(sources) > 1:
         raise ConfigError(f"{where}: detection source 'batterywake' (a sleeping camera "
                           "that is never woken) cannot be combined with other sources")

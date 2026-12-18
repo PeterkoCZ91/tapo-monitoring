@@ -108,7 +108,8 @@ def test_scene_group_suppresses_the_second_camera_of_one_passage():
 
 
 def test_unknown_camera_and_disabled_source_are_reported_not_dropped():
-    app = _app(_cam("front", detection={"sources": ["onvif"]}))
+    app = _app(_cam("front"))
+    app.cameras[0].detection.sources = ["onvif"]     # research-only: the loader refuses it alone
     decisions = replay.replay(app, [_ev("front", "person", T0), _ev("gone", "person", T0 + 1)],
                               is_night=_night(True))
     assert [(d.outcome, d.reason) for d in decisions] == [

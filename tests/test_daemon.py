@@ -439,9 +439,8 @@ def test_run_monitor_pass_records_rtsp_health_under_the_camera_name():
 
 
 def test_run_monitor_pass_skips_non_getevents_cameras():
-    app = cfg.load_config_from_dict({"cameras": [
-        {"name": "a", "host": "203.0.113.10", "detection": {"sources": ["onvif"]}},
-    ]})
+    app = cfg.load_config_from_dict({"cameras": [{"name": "a", "host": "203.0.113.10"}]})
+    app.cameras[0].detection.sources = ["onvif"]     # research-only: the loader refuses it alone
     cam = _FakeEventCam([[{"start_time": 100, "event_type": "personDetection"}]])
     state = daemon.MonitorState()
     secrets = {"telegram_token": "", "telegram_chat": "", "groq_key": ""}
