@@ -62,7 +62,7 @@ def test_send_text_exact_payloads_for_special_characters(monkeypatch):
 
 
 def test_send_text_non_400_error_is_not_retried_and_fails(monkeypatch):
-    for code in (401, 403, 429, 500):
+    for code in (401, 403, 500):
         attempts = []
 
         def boom(req, timeout=None, _a=attempts, _c=code):

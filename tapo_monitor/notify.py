@@ -287,19 +287,30 @@ def send_text(token, chat_id, text):
     it as unparseable (HTTP 400) it is resent as plain text with entities decoded, so an
     alert is never lost to a stray ``<``.
     """
-    try:
-        _post_text(token, chat_id, text, "HTML")
-        return True
-    except urllib.error.HTTPError as exc:
-        if exc.code != 400:
-            return False
-    except Exception:  # noqa: BLE001 - network send is best-effort; failure is reported as False
-        return False
-    try:
-        _post_text(token, chat_id, html.unescape(text), None)
-        return True
-    except Exception:  # noqa: BLE001 - network send is best-effort; failure is reported as False
-        return False
+    plain = False
+    for attempt in range(2):
+        try:
+            _post_text(token, chat_id, html.unescape(text) if plain else text,
+                       None if plain else "HTML")
+            return True
+        except urllib.error.HTTPError as exc:
+            if exc.code == 400 and not plain:
+                plain = True            # unparseable HTML: resend as plain text at once
+                try:
+                    _post_text(token, chat_id, html.unescape(text), None)
+                    return True
+                except Exception:  # noqa: BLE001 - best-effort; failure is reported as False
+                    return False
+            failed = _failed_post(exc, "sendMessage")
+            if exc.code != 429:         # other refusals (401/403/5xx) are not retried
+                return False
+        except Exception as exc:  # noqa: BLE001 - network send is best-effort; classified by _failed_post
+            failed = _failed_post(exc, "sendMessage")
+        if failed:
+            return failed               # UNCONFIRMED: most likely delivered, never resend
+        if attempt == 0:
+            time.sleep(_retry_delay())
+    return False
 
 
 def telegram_reachable(token, timeout=5):

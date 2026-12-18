@@ -618,3 +618,40 @@ def test_retry_after_is_capped_and_falls_back_to_default(monkeypatch):
     assert notify._retry_delay() == 3.0
     notify._note_retry_after(OSError("boom"))
     assert notify._retry_delay() == notify.TELEGRAM_RETRY_DELAY
+
+
+def test_send_text_does_not_resend_after_an_unanswered_post(monkeypatch):
+    sleeps, posts = [], []
+    monkeypatch.setattr(notify.time, "sleep", sleeps.append)
+
+    def fake(*a):
+        posts.append(a)
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(notify, "_post_text", fake)
+    assert notify.send_text("t", "c", "digest") == notify.UNCONFIRMED
+    assert len(posts) == 1 and sleeps == []
+
+
+def test_send_text_retries_once_after_the_429_retry_after(monkeypatch):
+    sleeps, posts = [], []
+    monkeypatch.setattr(notify.time, "sleep", sleeps.append)
+
+    def fake(*a):
+        posts.append(a)
+        if len(posts) == 1:
+            raise _http_429(wait=4)
+
+    monkeypatch.setattr(notify, "_post_text", fake)
+    assert notify.send_text("t", "c", "digest") is True
+    assert len(posts) == 2 and sleeps == [4.0]
+
+
+def test_send_text_gives_up_after_one_retry(monkeypatch):
+    monkeypatch.setattr(notify.time, "sleep", lambda s: None)
+    posts = []
+    monkeypatch.setattr(notify, "_post_text",
+                        lambda *a: posts.append(a) or (_ for _ in ()).throw(
+                            urllib.error.URLError("down")))
+    assert notify.send_text("t", "c", "digest") is False
+    assert len(posts) == 2
