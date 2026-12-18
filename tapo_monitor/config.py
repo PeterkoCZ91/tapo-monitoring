@@ -1862,9 +1862,38 @@ def _lens_options(data, scorer, event_profile, where):
     return lens_pick_stream, lens_album
 
 
+_CAMERA_SECTIONS = ("sampler", "scorer", "weather", "tracking", "enrich", "pan_limit",
+                    "detection", "coordinator", "battery_wake")
+
+
 def _camera(data, index):
+    """Parse one camera; a type slip anywhere in it is a ConfigError naming the camera."""
+    try:
+        return _camera_body(data, index)
+    except ConfigError:
+        raise
+    except (TypeError, ValueError, AttributeError, OverflowError) as exc:
+        name = data.get("name") if isinstance(data, dict) else None
+        place = f"camera {name!r}" if isinstance(name, str) else f"cameras[{index}]"
+        # Not a mapping is the usual cause of an AttributeError here; say which section.
+        for section in _CAMERA_SECTIONS:
+            if (isinstance(data, dict) and data.get(section) is not None
+                    and not isinstance(data[section], dict)):
+                raise ConfigError(f"{place}: '{section}' must be a mapping") from None
+        raise ConfigError(f"{place}: invalid value ({type(exc).__name__}: {exc})") from None
+
+
+def _camera_body(data, index):
     if not isinstance(data, dict):
         raise ConfigError(f"cameras[{index}]: must be a mapping")
+    for section in _CAMERA_SECTIONS:
+        # A truthy non-mapping fails later with an AttributeError (reported by _camera);
+        # an empty one (``[]``, ``""``, ``false``) would be silently read as "no section".
+        if data.get(section) is not None and not data[section] and not isinstance(
+                data[section], dict):
+            label = data.get("name")
+            place = f"camera {label!r}" if isinstance(label, str) else f"cameras[{index}]"
+            raise ConfigError(f"{place}: '{section}' must be a mapping")
     data = _check_keys(data, CameraConfig, f"cameras[{index}]")
     name = _require(data, "name", f"cameras[{index}]")
     where = f"camera {name!r}"
@@ -2099,8 +2128,7 @@ def load_config_from_dict(data) -> AppConfig:
         seen.add(cam.name)
     _check_camera_order(cameras)
 
-    loc = data.get("location") or {}
-    location = _location(loc)
+    location = _location(_section(data, "location"))
     if location.lat is None or location.lon is None:
         for cam in cameras:
             if cam.light_trigger.enabled and cam.light_trigger.weather == "veto":

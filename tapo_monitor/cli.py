@@ -152,7 +152,23 @@ def _selfcheck(path):
         print(f"  config: ok ({len(app.cameras)} camera(s))")
     except Exception as exc:  # noqa: BLE001 - a config error is a finding, not a crash
         failures.append("config")
-        print(f"  config: FAILED ({type(exc).__name__})")
+        # Only the messages this package and the YAML parser write are safe to show; any
+        # other exception may carry a host or a path, so it stays class-only.
+        from .config import ConfigError
+        try:
+            import yaml
+            yaml_error = yaml.YAMLError
+        except ImportError:
+            yaml_error = ()
+        if isinstance(exc, ConfigError):
+            detail = f": {exc}"
+        elif yaml_error and isinstance(exc, yaml_error):
+            line = getattr(getattr(exc, "problem_mark", None), "line", None)
+            at = f" at line {line + 1}" if line is not None else ""
+            detail = f": {getattr(exc, 'problem', None) or 'invalid YAML'}{at}"
+        else:
+            detail = ""
+        print(f"  config: FAILED ({type(exc).__name__}{detail})")
 
     if app is not None:
         from .config import resolve_camera_credentials
@@ -680,10 +696,12 @@ def main(argv=None):
         print(f"Error loading {path}: no such config file", file=sys.stderr)
         return 2
     if cmd == "check":
+        import yaml
+
         from .config import ConfigError
         try:
             return _check(path)
-        except (OSError, ConfigError) as exc:
+        except (OSError, ConfigError, yaml.YAMLError) as exc:
             print(f"Error loading {path}: {exc}", file=sys.stderr)
             return 2
     if cmd == "version":

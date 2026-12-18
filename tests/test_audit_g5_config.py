@@ -35,3 +35,56 @@ def test_c7_real_bools_still_load():
                               weather={"storm_park": True})
     app = cfg.load_config_from_dict(data)
     assert app.cameras[0].privacy_notice is True
+
+
+# -- C8: ordinary mistakes are ConfigErrors that name the place -------------------------
+
+@pytest.mark.parametrize("patch", [
+    lambda c: c.update(weather={"poll_interval": "abc"}),
+    lambda c: c.update(weather={"clear_delay": None}),
+    lambda c: c.update(weather={"motion_normal": "x"}),
+    lambda c: c.update(sd_span_cap="abc"),
+    lambda c: c.update(sd_motion_span_cap="abc"),
+    lambda c: c.update(person_sensitivity="high"),
+    lambda c: c.update(sampler=True),
+    lambda c: c.update(scorer="http://x"),
+    lambda c: c.update(weather=[]),
+    lambda c: c.update(tracking=5),
+    lambda c: c.update(enrich=1),
+    lambda c: c.update(pan_limit=True),
+    lambda c: c.update(detection="getevents"),
+    lambda c: c.update(coordinator=[]),
+    lambda c: c.update(battery_wake="x"),
+])
+def test_c8_bad_camera_values_raise_config_error(patch):
+    data = _minimal()
+    patch(data["cameras"][0])
+    with pytest.raises(cfg.ConfigError, match="front"):
+        cfg.load_config_from_dict(data)
+
+
+def test_c8_location_that_is_not_a_mapping_raises_config_error():
+    with pytest.raises(cfg.ConfigError, match="location"):
+        cfg.load_config_from_dict(_minimal(location="x"))
+
+
+def test_c8_check_reports_a_yaml_syntax_error_without_a_traceback(tmp_path, capsys):
+    from tapo_monitor import cli
+    path = tmp_path / "cameras.yaml"
+    path.write_text("cameras: [\n  - name: a\n", encoding="utf-8")
+    assert cli.main(["check", str(path)]) == 2
+    assert "Error loading" in capsys.readouterr().err
+
+
+def test_c8_selfcheck_names_the_config_problem(tmp_path, capsys):
+    from tapo_monitor import cli
+    path = tmp_path / "cameras.yaml"
+    path.write_text("cameras:\n  - name: front\n    host: 192.0.2.50\n"
+                    "    sampler: true\n", encoding="utf-8")
+    cli.main(["selfcheck", str(path)])
+    out = capsys.readouterr().out
+    assert "config: FAILED" in out
+    assert "sampler" in out
+    path.write_text("cameras: [\n", encoding="utf-8")
+    cli.main(["selfcheck", str(path)])
+    assert "at line" in capsys.readouterr().out
