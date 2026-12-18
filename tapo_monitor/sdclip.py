@@ -459,7 +459,9 @@ def fetch_sd_frames(client, start_time, out_dir="/tmp", span=SD_SPAN, every=SD_F
     """
     try:
         time_correction = client.getTimeCorrection() or 0
-    except Exception:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
+    except Exception as exc:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
+        log.warning("SD read: getTimeCorrection failed (%s: %s); assuming no correction",
+                    type(exc).__name__, exc)
         time_correction = 0
     offset = max(int(offset or 0), 0)
     # Align to the camera's real recorded segment when we can find it; otherwise fall back
@@ -711,7 +713,9 @@ def fetch_sd_clip(client, start_time, out_dir, pre_roll=2, seconds=30,
     """
     try:
         time_correction = client.getTimeCorrection() or 0
-    except Exception:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
+    except Exception as exc:  # noqa: BLE001 - third-party client raises arbitrary errors; assume no time correction
+        log.warning("SD read: getTimeCorrection failed (%s: %s); assuming no correction",
+                    type(exc).__name__, exc)
         time_correction = 0
     seg = (segment_bounds(client, start_time, retry_pause=SD_LOOKUP_RETRY_PAUSE)
            if lookup_retry else segment_bounds(client, start_time))

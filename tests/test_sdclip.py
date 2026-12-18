@@ -1033,3 +1033,21 @@ def test_run_in_fresh_loop_closes_abandoned_async_generators(caplog):
         gc.collect()
     assert closed == [True]
     assert not [r for r in caplog.records if "destroyed but it is pending" in r.getMessage()]
+
+
+@pytest.mark.parametrize("fn", ["fetch_sd_frames", "fetch_sd_clip"])
+def test_a_failing_time_correction_is_logged(fn, caplog, tmp_path):
+    class Client:
+        def getTimeCorrection(self):
+            raise RuntimeError("boom")
+
+    class Stop(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Stop
+
+    with caplog.at_level("WARNING", logger="tapo_monitor.sdclip"):
+        with pytest.raises(Stop):
+            getattr(sdclip, fn)(Client(), 1000, str(tmp_path), segment_bounds=stop)
+    assert "getTimeCorrection failed" in caplog.text
