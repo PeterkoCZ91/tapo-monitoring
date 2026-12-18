@@ -19,7 +19,7 @@ CASES = [
      "camera 'cam1': 'reolink_triggers' has invalid ['i', 'r']; allowed: [dog_cat, motion, people, vehicle]"),
     ('{"event_profile": "", "host": "192.0.2.10", "hub_device_id": {"a": 1}, "lens_album": "tcp", "name": "cam1", "pan_limit": 1000000}',
      "camera 'cam1': 'event_profile' must be one of [c545d, default], got ''"),
-    ('{"follow_app_notifications": "reolink_sd", "host": "192.0.2.10", "name": "cam1", "rtsp_timeout": false}',
+    ('{"follow_app_notifications": "reolink_sd", "host": "192.0.2.10", "name": "cam1", "rtsp_timeout": 15}',
      "camera 'cam1': 'follow_app_notifications' must be true or false"),
     ('{"go2rtc_src": "sd", "host": "192.0.2.10", "name": "cam1", "role": "reolink_sd"}',
      "camera 'cam1': 'role' must be one of [static, tracking], got 'reolink_sd'"),
