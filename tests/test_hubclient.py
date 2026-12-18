@@ -5,9 +5,11 @@ aliases replaced): indexed single-key wrappers (``search_results_1``) rather tha
 lists, which is what the parsers exist to flatten.
 """
 
+import asyncio
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -601,4 +603,32 @@ def test_download_clip_refused_error_after_chunks(monkeypatch, tmp_path):
                         lambda **kwargs: _MockMediaSession(stream_items=items, **kwargs))
     res = hubclient.download_clip("192.0.2.1", "cloudpw", DEV, MAC, 100, 200, out_file)
     assert res is None
+    assert not os.path.exists(out_file)
+
+
+class _TrickleStream:
+    """Endless stream that delivers one video part per tick, never finishing."""
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        await asyncio.sleep(0.02)
+        return _MockStreamResponse("video/mp2t", b"x")
+
+
+def test_download_clip_total_deadline_stops_a_trickling_stream(monkeypatch, tmp_path):
+    out_file = str(tmp_path / "clip.mp4")
+
+    class _Session(_MockMediaSession):
+        def transceive(self, payload, session=None):
+            return _TrickleStream() if session is None else _MockAsyncStream([])
+
+    monkeypatch.setattr(pytapo.media_stream.session, "HttpMediaSession",
+                        lambda **kwargs: _Session(**kwargs))
+    started = time.monotonic()
+    res = hubclient.download_clip("192.0.2.1", "cloudpw", DEV, MAC, 100, 200, out_file,
+                                  total_timeout=0.3)
+    assert res is None
+    assert time.monotonic() - started < 3
     assert not os.path.exists(out_file)

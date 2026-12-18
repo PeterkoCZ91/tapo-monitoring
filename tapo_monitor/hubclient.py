@@ -464,7 +464,7 @@ DOWNLOAD_PORT = 8800
 def download_clip(host, cloud_password, device_id, mac, start_time, end_time, out_path,
                   *, encryption_method=DEFAULT_ENCRYPTION, super_secret_key="",
                   username="admin", window_size=50, stall_timeout=10.0,
-                  prime_wait=3.0):  # pragma: no cover - real media-stream I/O
+                  prime_wait=3.0, total_timeout=300.0):  # pragma: no cover - real media-stream I/O
     """Download one hub-stored clip to ``out_path``. Returns the path or None.
 
     Thin wrapper around pytapo's ``HttpMediaSession``, which already handles the digest
@@ -572,7 +572,9 @@ def download_clip(host, cloud_password, device_id, mac, start_time, end_time, ou
             return await attempt()
 
     try:
-        return asyncio.run(run())
+        # The per-chunk stall timeout alone lets a hub that trickles data forever hold the
+        # (possibly main-thread) caller indefinitely; cap the whole download.
+        return asyncio.run(asyncio.wait_for(run(), timeout=total_timeout))
     except Exception:  # noqa: BLE001 - a missed frame is not worth killing the tick
         log.info("hub clip download failed", exc_info=True)
         _safe_unlink(out_path)
