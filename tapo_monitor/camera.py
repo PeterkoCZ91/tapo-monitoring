@@ -469,6 +469,8 @@ def cancel_triggered_lamp(camera, event_start, reason="drop", *, grace=0.0, now=
                         if state["confirmed"]:
                             state["cancelled"] = False
                             return
+                        if _lamp_triggers.get(camera) is not state:
+                            return      # a newer incident owns the lamp now: leave it lit
                 if turn_off_whitelamp(client):
                     _cut_lamp_span(camera, _time.time())
                     log.info("light_trigger: turned off white lamp for %s (%s)", camera, reason)

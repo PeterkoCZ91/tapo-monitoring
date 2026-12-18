@@ -128,6 +128,16 @@ def test_grace_delays_the_switch_off_and_send_aborts_it():
     assert client2.on is True and client2.reversed == 0
 
 
+def test_a_delayed_switch_off_leaves_the_lamp_a_newer_incident_lit():
+    old_client, new_client = FakeClient(), FakeClient()
+    _arm(old_client, start=1000.0)
+    _drop(_cfg(grace=0.2), start=1000.0)          # incident A is dropped: off in 0.2 s
+    _arm(new_client, start=2000.0)                # incident B lights the lamp meanwhile
+    time.sleep(0.6)
+    assert old_client.reversed == 0               # A's timer must not switch B's lamp off
+    assert new_client.reversed == 0 and new_client.on is True
+
+
 def test_failure_never_raises():
     client = FakeClient(fail=True)
     _arm(client)
