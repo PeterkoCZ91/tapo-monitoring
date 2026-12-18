@@ -334,9 +334,20 @@ def process_pending_sd(app, cam_clients, state, *, now, secrets, snapshot_for=No
             if isinstance(done.context, alertclip.ClipJob):
                 _clips.finish(done.context, value=done.value, error=done.error, now=now)
                 continue
-            keep[id(done.context.entry)] = _finish_sd_followup(
-                app, cam_clients, state, done.context, done.value, done.error, now=now,
-                secrets=secrets, snapshot_for=snapshot_for, time_str=time_str, night=night)
+            entry = done.context.entry
+            try:
+                keep[id(entry)] = _finish_sd_followup(
+                    app, cam_clients, state, done.context, done.value, done.error, now=now,
+                    secrets=secrets, snapshot_for=snapshot_for, time_str=time_str, night=night)
+            except Exception:  # noqa: BLE001 - one bad entry must not end the pass
+                # Without this the error left the whole pass, so entries already delivered
+                # stayed queued (sent again next tick) and the rest of the tick, the pan
+                # guard included, never ran. Try the entry again, then give it up.
+                entry["finish_attempts"] = entry.get("finish_attempts", 0) + 1
+                log.exception("%s: deciding the SD follow-up at %s failed (attempt %d)",
+                              entry.get("camera"), entry.get("event", {}).get("start_time"),
+                              entry["finish_attempts"])
+                keep[id(entry)] = entry["finish_attempts"] < HUB_CLIP_FINISH_ATTEMPTS
 
     collect()
     remaining = []

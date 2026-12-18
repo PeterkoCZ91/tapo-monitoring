@@ -1328,3 +1328,42 @@ def test_pending_raw_mode_sends_sd_frame_without_groq(monkeypatch):
     assert sent[0][0] == "/tmp/sd.jpg"
     assert groq_calls == []
     assert state.pending_sd == []
+
+
+def _two_entry_queue():
+    app = cfg.load_config_from_dict({"cameras": [
+        {"name": "a", "host": "203.0.113.10", "sd_snapshot": True, "snapshot_source": "sd"},
+        {"name": "b", "host": "203.0.113.11", "sd_snapshot": True, "snapshot_source": "sd"}]})
+    state = daemon.MonitorState()
+    state.pending_sd = [
+        {"camera": name, "etype": "person", "event": {"start_time": 1000}, "due_at": 1075,
+         "live_sent": False} for name in ("a", "b")]
+    return app, state
+
+
+def test_one_failing_followup_does_not_resend_or_stall_the_others(monkeypatch):
+    from tapo_monitor import daemon_sd
+
+    app, state = _two_entry_queue()
+    decided = []
+
+    def finish(app_, clients, state_, job, value, error, **kw):
+        decided.append(job.entry["camera"])
+        if job.entry["camera"] == "b":
+            raise RuntimeError("bad entry")
+        return False                      # "a" went out: it leaves the queue
+
+    monkeypatch.setattr(daemon_sd, "_finish_sd_followup", finish)
+    monkeypatch.setattr(daemon_sd, "_sd_followup_job", lambda *a, **k: [])
+    kw = dict(secrets={}, snapshot_for=lambda c: (lambda cam, ev: None), time_str=lambda ev: "T")
+
+    daemon.process_pending_sd(app, {"a": object(), "b": object()}, state, now=1075, **kw)
+
+    # "a" was delivered, so it must not be queued again (that would send it twice); "b"
+    # failed and stays queued for another try instead of ending the whole tick.
+    assert [e["camera"] for e in state.pending_sd] == ["b"]
+    assert state.pending_sd[0]["finish_attempts"] == 1
+
+    daemon.process_pending_sd(app, {"a": object(), "b": object()}, state, now=1076, **kw)
+    assert state.pending_sd == []         # a second failure gives the entry up
+    assert decided == ["a", "b", "b"]
