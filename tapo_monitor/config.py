@@ -2136,6 +2136,34 @@ def _clip_int(data, key, default, low, high, where):
     return value
 
 
+# The keys the daemon actually reads from each pass-through block (daemon.resolve_secrets,
+# the groq call and the ignore_known switch), with their types. Other keys are tolerated on
+# purpose (operators keep notes in these blocks; test_free_form_sections_stay_opaque), so
+# only the listed ones are type-checked.
+_PASS_THROUGH_KEYS = {
+    "telegram": {"token_env": str, "chat_id_env": str},
+    "groq": {"api_key_env": str, "base_url": str, "model": str, "prompt": str,
+             "max_tokens": int, "timeout": int, "json_mode": bool},
+    "faces": {"names_env": str, "ignore_known": bool},
+}
+
+
+def _pass_through(data, name):
+    """``telegram`` / ``groq`` / ``faces``: a mapping whose known keys have the right types."""
+    section = _section(data, name)
+    for key, value in section.items():
+        kind = _PASS_THROUGH_KEYS[name].get(key)
+        if kind is None or value is None:
+            continue
+        if kind is bool:
+            _check_bool(value, key, name)
+        elif kind is int:
+            _int_in_range(value, key, name, minimum=1)
+        elif not isinstance(value, str):
+            raise ConfigError(f"{name}: '{key}' must be a string")
+    return section
+
+
 def load_config_from_dict(data) -> AppConfig:
     """Validate a parsed config mapping and return an AppConfig. Pure (no I/O)."""
     if not isinstance(data, dict):
@@ -2235,9 +2263,9 @@ def load_config_from_dict(data) -> AppConfig:
     reliability_config = _reliability(data.get("reliability"), "config")
     return AppConfig(
         location=location,
-        telegram=data.get("telegram") or {},
-        groq=data.get("groq") or {},
-        faces=data.get("faces") or {},
+        telegram=_pass_through(data, "telegram"),
+        groq=_pass_through(data, "groq"),
+        faces=_pass_through(data, "faces"),
         alerts=alerts,
         loop=loop,
         reliability=reliability_config,

@@ -174,3 +174,35 @@ def test_c11_light_trigger_doc_example_loads():
     data["cameras"][0].setdefault("host", "192.0.2.50")
     app = cfg.load_config_from_dict(data)
     assert app.cameras[0].light_trigger.weather == "veto"
+
+
+# -- C13: telegram / groq / faces blocks ------------------------------------------------
+
+@pytest.mark.parametrize("extra", [
+    {"telegram": ["x"]},
+    {"telegram": {"token_env": 5}},
+    {"groq": {"max_tokens": "abc"}},
+    {"groq": {"timeout": 0}},
+    {"groq": {"json_mode": "false"}},
+    {"groq": "x"},
+    {"faces": {"ignore_known": "no"}},
+    {"faces": "x"},
+])
+def test_c13_bad_pass_through_blocks_are_refused(extra):
+    with pytest.raises(cfg.ConfigError):
+        cfg.load_config_from_dict(_minimal(**extra))
+
+
+def test_c13_documented_blocks_still_load():
+    app = cfg.load_config_from_dict(_minimal(
+        telegram={"token_env": "T", "chat_id_env": "C"},
+        groq={"api_key_env": "G", "base_url": "http://192.0.2.9:11436/v1", "model": "m",
+              "prompt": "p", "max_tokens": 200, "timeout": 30, "json_mode": False},
+        faces={"names_env": "F", "ignore_known": True}))
+    assert app.groq["json_mode"] is False
+    assert app.telegram["token_env"] == "T"
+
+
+def test_c13_unrecognised_keys_stay_tolerated():
+    app = cfg.load_config_from_dict(_minimal(telegram={"token_env": "T", "note": "x"}))
+    assert app.telegram["note"] == "x"

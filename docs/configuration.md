@@ -1525,6 +1525,12 @@ defaults to `true`; set it to `false` for a server that does not support
 `response_format` (the answer is then read as plain text). A server that rejects the
 request, or any other error, yields no description — never a fabricated "empty scene".
 
+The other `groq` keys are `prompt` (replaces the built-in scene prompt), `max_tokens` (default 160)
+and `timeout` in seconds (default 20); both numbers are whole numbers of at least 1. The
+`telegram`, `groq` and `faces` blocks must be mappings and their listed keys are type-checked
+(`*_env` and `base_url`/`model`/`prompt` strings, `json_mode`/`ignore_known` booleans); other
+keys in them are ignored rather than rejected.
+
 `enrich.snapshot` is retained for configuration compatibility; the active follow-up source
 is selected by `sd_snapshot` and `snapshot_source`. Keep it at `rtsp` in new configs.
 
