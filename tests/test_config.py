@@ -1871,3 +1871,25 @@ def test_a_location_on_the_equator_or_the_prime_meridian_is_a_location():
     app = cfg.load_config_from_dict({"location": {"lat": 0, "lon": 0, "tz": "UTC"},
                                      "cameras": [{"name": "a", "host": "203.0.113.10"}]})
     assert (app.location.lat, app.location.lon) == (0, 0)
+
+
+def test_a_duplicate_yaml_key_is_refused(tmp_path):
+    # PyYAML keeps the last of two equal keys, so a pasted second "scorer:" block used to
+    # wipe the scorer url of the first without a word.
+    path = tmp_path / "cameras.yaml"
+    path.write_text(
+        "cameras:\n"
+        "  - name: a\n    host: 203.0.113.10\n"
+        "    scorer: {url: 'http://127.0.0.1:8765/score', threshold: 0.4}\n"
+        "    scorer: {threshold: 0.9}\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="duplicate key 'scorer'"):
+        cfg.load_config(str(path))
+
+
+def test_yaml_merge_keys_may_override_without_counting_as_duplicates(tmp_path):
+    path = tmp_path / "cameras.yaml"
+    path.write_text(
+        "cameras:\n"
+        "  - &first {name: a, host: 203.0.113.10, role: static}\n"
+        "  - {<<: *first, name: b, role: tracking}\n", encoding="utf-8")
+    assert [c.role for c in cfg.load_config(str(path)).cameras] == ["static", "tracking"]

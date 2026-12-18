@@ -2192,6 +2192,27 @@ def load_config(path) -> AppConfig:
     """Load and validate a YAML config file."""
     import yaml
 
+    class UniqueKeyLoader(yaml.SafeLoader):
+        """SafeLoader that refuses a repeated key instead of keeping the last one."""
+
+    def construct_mapping(loader, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = loader.construct_object(key_node, deep=True)
+            try:
+                if key in seen:
+                    raise ConfigError(f"{path}: duplicate key {key!r} "
+                                      f"(line {key_node.start_mark.line + 1}); the last "
+                                      "one would silently replace the first")
+                seen.add(key)
+            except TypeError:
+                pass        # an unhashable key: let the normal constructor report it
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+    UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+                                    construct_mapping)
     with open(path) as f:
-        data = yaml.safe_load(f)
+        data = yaml.load(f, Loader=UniqueKeyLoader)  # noqa: S506 - SafeLoader subclass
     return load_config_from_dict(data)
