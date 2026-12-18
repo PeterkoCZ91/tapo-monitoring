@@ -6,8 +6,17 @@ All notable changes to this project are documented here.
 
 ### Added
 - `separate_vehicle_cooldown` (per camera, opt-in): person and vehicle alerts no longer block each other's wall-clock cooldown (contributed in PR 23).
+- Stricter configuration checks (each used to load silently and misbehave): a repeated YAML key is refused with its line; `detection.sources` needs one of `getevents`, `hubpoll`, `lastalarm`, `reolink` or `batterywake` (`onvif` and `motion` raise no events on their own); `scorer.timeout` and `rtsp_timeout` must be at least 1 second; the `location` block is range-checked and a latitude or longitude of 0 counts as set; a camera with `night_only: true` and `schedule: always_day` is refused; `hosts` is refused as a camera key; quoted booleans such as `"false"` are refused instead of reading as true; several integer options now have documented ranges (`person_sensitivity` 0-100, `rtsp_port` 1-65535, `scorer.tiles` 1-8, and others); type mistakes in a config are reported as a config error naming the place, and `check` shows a YAML syntax error instead of a traceback. **Check your config with `tapo-monitor check` before upgrading.**
+
 ### Fixed
 - The white lamp daylight veto and the detector benchmark manifest passed a host-local time to the sun calculation; both now use aware UTC (contributed in PR 22).
+- The rain cache shared by the cameras of a host now holds the raw reading, so each camera applies its own `precip_threshold`; a threshold of 0 means any rain instead of always wet.
+- `tapo-monitor probe` and `learn-face` no longer log in to cameras that must not be woken (battery cameras, hub children, Reolink).
+- The doorbell session is closed after every wake instead of waiting for the garbage collector.
+- One failing SD follow-up no longer ends the whole pass (which re-sent delivered alerts and skipped the pan guard); a delayed lamp switch-off no longer ends the light of a newer incident; a failing lamp cancel hook is logged; a hub cursor is always saved; a hub clip download is capped as a whole.
+- Telegram text messages get the same unconfirmed and `retry_after` handling as photos; captions are cut to Telegram's 1024-character limit; a missing snapshot directory returns no frame instead of raising; a clock stepped backwards no longer blocks alerts.
+- A recording follow-up window that ends near a segment end continues into the next segment; the outbox no longer stores a score for a replaced frame; an unreadable camera time correction is logged.
+- A vehicle with no listed boxes no longer passes the alert-zone filter; the person box follows a kept person when scores tie after an ignore zone; the digest ignores a scorer baseline older than a day and a half; the ensemble veto cap cannot go negative.
 
 ## [0.16.4] - 2026-12-16
 
