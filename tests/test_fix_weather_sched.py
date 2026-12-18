@@ -139,3 +139,35 @@ def test_parse_clock_window_invalid(spec):
 
 def test_parse_clock_window_valid_still_works():
     assert scheduling.parse_clock_window("22:00-05:00") == (22 * 60, 5 * 60)
+
+
+# ── weather: the cache is shared, the threshold is per camera ────────────────
+
+def test_cached_reading_is_judged_against_each_cameras_own_threshold(tmp_path, monkeypatch):
+    monkeypatch.setattr(weather, "_fetch_weather",
+                        lambda *a, **k: {"current": {"precipitation": 0.3}})
+    cache = str(tmp_path / "c")
+    kw = dict(cache_path=cache, lat=1.0, lon=1.0)
+
+    assert weather.is_raining_now(1000, threshold=0.1, **kw) is True
+    # Same poll window, so this one reads the cache: 0.3 mm is below ITS threshold of 1.0.
+    assert weather.is_raining_now(1010, threshold=1.0, **kw) is False
+    assert weather.is_raining_now(1020, threshold=0.1, **kw) is True
+
+
+def test_cached_snow_counts_for_every_threshold(tmp_path, monkeypatch):
+    monkeypatch.setattr(weather, "_fetch_weather",
+                        lambda *a, **k: {"current": {"precipitation": 0, "snowfall": 0.4}})
+    cache = str(tmp_path / "c")
+    kw = dict(cache_path=cache, lat=1.0, lon=1.0)
+
+    assert weather.is_raining_now(1000, threshold=5.0, **kw) is True
+    assert weather.is_raining_now(1010, threshold=0.1, **kw) is True
+
+
+def test_cache_written_by_the_previous_release_is_still_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(weather, "_fetch_weather", lambda *a, **k: pytest.fail("fetched"))
+    cache = str(tmp_path / "c")
+    (tmp_path / "c").write_text("1000,1", encoding="ascii")      # old "ts,verdict" format
+
+    assert weather.is_raining_now(1010, cache_path=cache, lat=1.0, lon=1.0) is True

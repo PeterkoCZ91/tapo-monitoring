@@ -90,6 +90,31 @@ def _fetch_weather(lat=LAT, lon=LON, tz=TZ, timeout=5):
         return json.load(resp)
 
 
+def reading(api_json, fog_visibility=None):
+    """``(precipitation_mm, other_wet)`` from an open-meteo response.
+
+    ``other_wet`` is snow or fog, which count whatever a camera's precipitation threshold
+    is. The two are kept apart so one cached reading can be judged against each camera's
+    own threshold.
+    """
+    current = api_json.get("current") if isinstance(api_json, dict) else None
+    if not isinstance(current, dict):
+        return 0.0, False
+    value = max(
+        current.get("precipitation", 0) or 0,
+        current.get("rain", 0) or 0,
+        current.get("showers", 0) or 0,
+    )
+    other = is_snow(current) or is_fog(
+        current, FOG_VISIBILITY_M if fog_visibility is None else fog_visibility)
+    return float(value), bool(other)
+
+
+def is_wet(precip, other_wet, threshold=PRECIP_THRESHOLD):
+    """Judge a :func:`reading` against one camera's precipitation threshold (mm)."""
+    return bool(other_wet) or precip >= threshold
+
+
 def parse_precip(api_json, threshold=PRECIP_THRESHOLD, fog_visibility=None):
     """True if the open-meteo response reports precipitation >= threshold (mm), snow or fog.
 
@@ -98,17 +123,7 @@ def parse_precip(api_json, threshold=PRECIP_THRESHOLD, fog_visibility=None):
     Fog is a weather code of 45/48 or a visibility under ``fog_visibility`` metres
     (default :data:`FOG_VISIBILITY_M`; 0 turns the fog condition off).
     """
-    current = api_json.get("current") if isinstance(api_json, dict) else None
-    if not isinstance(current, dict):
-        return False
-    value = max(
-        current.get("precipitation", 0) or 0,
-        current.get("rain", 0) or 0,
-        current.get("showers", 0) or 0,
-    )
-    if value >= threshold or is_snow(current):
-        return True
-    return is_fog(current, FOG_VISIBILITY_M if fog_visibility is None else fog_visibility)
+    return is_wet(*reading(api_json, fog_visibility), threshold)
 
 
 def is_snow(current):
@@ -145,16 +160,35 @@ def is_cache_fresh(cache_ts, now, poll_interval=POLL_INTERVAL):
 
 # ── cache (raining now) ─────────────────────────────────────────────────────
 
-def read_cache(path=CACHE_PATH):
-    """Return (timestamp, raining_bool) from the cache, or (None, None)."""
+def read_reading(path=CACHE_PATH):
+    """Return ``(timestamp, precipitation_mm, other_wet)`` from the cache, or Nones.
+
+    Reads ``ts,precip,other`` and the ``ts,verdict`` of releases up to 0.16.4 (a cached
+    "raining" there is kept as wet for every threshold, a "dry" as no rain at all).
+    """
     try:
-        ts_str, raining_str = _read_text(path).strip().split(",", 1)
-        ts = float(ts_str)
-        if not math.isfinite(ts) or raining_str not in ("0", "1"):
-            return None, None
-        return ts, raining_str == "1"
+        fields = _read_text(path).strip().split(",")
+        ts = float(fields[0])
+        if not math.isfinite(ts):
+            return None, None, None
+        if len(fields) == 2 and fields[1] in ("0", "1"):
+            return ts, 0.0, fields[1] == "1"
+        if len(fields) == 3 and fields[2] in ("0", "1"):
+            precip = float(fields[1])
+            if not math.isfinite(precip) or precip < 0:
+                return None, None, None
+            return ts, precip, fields[2] == "1"
+        return None, None, None
     except (OSError, ValueError):
+        return None, None, None
+
+
+def read_cache(path=CACHE_PATH, threshold=PRECIP_THRESHOLD):
+    """Return (timestamp, raining_bool) from the cache, or (None, None)."""
+    ts, precip, other = read_reading(path)
+    if ts is None:
         return None, None
+    return ts, is_wet(precip, other, threshold)
 
 
 def _read_text(path):
@@ -193,6 +227,10 @@ def write_cache(now, raining, path=CACHE_PATH):
     return _atomic_write(path, f"{now},{'1' if raining else '0'}")
 
 
+def write_reading(now, precip, other_wet, path=CACHE_PATH):
+    return _atomic_write(path, f"{now},{precip!r},{'1' if other_wet else '0'}")
+
+
 # ── last-rain (hysteresis) ──────────────────────────────────────────────────
 
 def touch_rain(now, path=LAST_RAIN_PATH):
@@ -203,7 +241,7 @@ def is_raining_now(now, threshold=PRECIP_THRESHOLD, poll_interval=POLL_INTERVAL,
                    cache_path=CACHE_PATH, lat=LAT, lon=LON, tz=TZ):
     """Is it raining now? Hits open-meteo at most once per poll_interval (else cache).
     On API error falls back to the last cached value (or False)."""
-    cache_ts, cached_raining = read_cache(cache_path)
+    cache_ts, cached_raining = read_cache(cache_path, threshold)
     if is_cache_fresh(cache_ts, now, poll_interval):
         return cached_raining
     # Stale cache: only trusted for STALE_MAX seconds, then "dry" (never rain forever).
@@ -216,13 +254,13 @@ def is_raining_now(now, threshold=PRECIP_THRESHOLD, poll_interval=POLL_INTERVAL,
     if now < _fail_until.get(cache_path, float("-inf")):
         return fallback
     try:
-        raining = parse_precip(_fetch_weather(lat, lon, tz), threshold)
+        precip, other_wet = reading(_fetch_weather(lat, lon, tz))
     except Exception:  # noqa: BLE001 - network/parse failure backs off and uses the fallback
         _fail_until[cache_path] = now + FAIL_BACKOFF
         return fallback
     _fail_until.pop(cache_path, None)
-    write_cache(now, raining, cache_path)
-    return raining
+    write_reading(now, precip, other_wet, cache_path)
+    return is_wet(precip, other_wet, threshold)
 
 
 class WetHold:
