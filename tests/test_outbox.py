@@ -1006,3 +1006,15 @@ def test_drain_limits_cap_sends_per_call(tmp_path):
     report = outbox.drain(box, rec.hooks(), now=T0, known_cameras={"yard"},
                           limits=outbox.DrainLimits(max_sends=1))
     assert report["sent"] == 1 and report["budget"] is True
+
+
+def test_a_rescore_of_a_replaced_frame_does_not_overwrite_the_newer_score(box, tmp_path):
+    box.capture(camera="yard", image=_frame(tmp_path, "a.jpg", b"A"), caption="live",
+                failed_at=100.0, incident="yard-91", etype="person")
+    [stale] = box.entries()              # the drain's snapshot of the old frame
+    box.capture(camera="yard", image=_frame(tmp_path, "b.jpg", b"B"), caption="sd",
+                failed_at=160.0, incident="yard-91", etype="person",
+                score=scorer.SubjectScore(0.9, 0.0))
+    box.update(stale, score={"person": 0.1, "other": 0.0})
+    [entry] = box.entries()
+    assert entry.score["person"] == 0.9

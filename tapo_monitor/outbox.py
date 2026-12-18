@@ -569,6 +569,10 @@ class Outbox:
             meta = self._read_meta(entry.key)
             if meta is None:
                 return False
+            if "score" in changes and self._image_path(entry.key, meta) != entry.image:
+                # The frame was replaced after this snapshot was scored; keep the newer
+                # frame's own score.
+                changes = {k: v for k, v in changes.items() if k != "score"}
             meta.update(changes)
             try:
                 current_image = self._image_path(entry.key, meta)
