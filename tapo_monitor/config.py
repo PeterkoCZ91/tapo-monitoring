@@ -1923,6 +1923,9 @@ def _camera_body(data, index):
     mac_helper = _mac_helper(data.get("mac_helper"), mac, where)
     role = _check_enum(data.get("role", "tracking"), ROLES, "role", where)
     schedule = _check_enum(data.get("schedule", "astral"), SCHEDULES, "schedule", where)
+    if schedule == "always_day" and data.get("night_only") is True:
+        raise ConfigError(f"{where}: 'night_only' can never alert with schedule: always_day "
+                          "(it is never night); use another schedule or drop night_only")
     coordinator = _coordinator_options(data, where)
     rtsp = _rtsp_options(data, where)
     sd = _sd_options(data, where)

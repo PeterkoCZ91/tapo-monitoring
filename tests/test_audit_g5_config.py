@@ -143,3 +143,18 @@ def test_c10_host_list_still_gives_failover_addresses():
     data["cameras"][0]["host"] = ["192.0.2.50", "192.0.2.51"]
     assert cfg.load_config_from_dict(data).cameras[0].hosts == ("192.0.2.50", "192.0.2.51")
 
+
+# -- C12: night_only with a schedule that is never night --------------------------------
+
+def test_c12_night_only_with_always_day_is_refused():
+    data = _minimal()
+    data["cameras"][0].update(night_only=True, schedule="always_day")
+    with pytest.raises(cfg.ConfigError, match="always_day"):
+        cfg.load_config_from_dict(data)
+
+
+@pytest.mark.parametrize("schedule", ["astral", "always_night"])
+def test_c12_night_only_with_other_schedules_loads(schedule):
+    data = _minimal()
+    data["cameras"][0].update(night_only=True, schedule=schedule)
+    assert cfg.load_config_from_dict(data).cameras[0].night_only is True
