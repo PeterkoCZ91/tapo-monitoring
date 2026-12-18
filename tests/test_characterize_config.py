@@ -15,7 +15,7 @@ CASES = [
      "camera 1: 'sd_prefer_face' must be true or false"),
     ('{"crop_from_native": 1, "crop_min_px_delivery": null, "host": "192.0.2.10", "inactivity_alert_days": null, "name": "cam1", "reachability": "http://x"}',
      "camera 'cam1': 'reachability' must be one of [ping, tcp], got 'http://x'"),
-    ('{"crop_to_subject": ["a"], "host": "192.0.2.10", "name": "cam1", "reolink_triggers": "ir", "tamper_detection": "ir"}',
+    ('{"crop_to_subject": true, "host": "192.0.2.10", "name": "cam1", "reolink_triggers": "ir", "tamper_detection": "ir"}',
      "camera 'cam1': 'reolink_triggers' has invalid ['i', 'r']; allowed: [dog_cat, motion, people, vehicle]"),
     ('{"event_profile": "", "host": "192.0.2.10", "hub_device_id": {"a": 1}, "lens_album": "tcp", "name": "cam1", "pan_limit": 1000000}',
      "camera 'cam1': 'event_profile' must be one of [c545d, default], got ''"),

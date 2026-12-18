@@ -858,7 +858,7 @@ def _weather(data, where):
         precip_threshold=float(d.get("precip_threshold", 0.1)),
         clear_delay=int(d.get("clear_delay", 1800)),
         poll_interval=int(d.get("poll_interval", 900)),
-        storm_park=bool(d.get("storm_park", False)),
+        storm_park=_check_bool(d.get("storm_park", False), "weather.storm_park", where),
     )
 
 
@@ -968,8 +968,9 @@ def _tracking(data, where):
 def _enrich(data, where):
     d = data or {}
     snapshot = _check_enum(d.get("snapshot", "rtsp"), SNAPSHOT_SOURCES, "enrich.snapshot", where)
-    return EnrichConfig(snapshot=snapshot, groq=bool(d.get("groq", True)),
-                        light_status=bool(d.get("light_status", False)))
+    return EnrichConfig(snapshot=snapshot, groq=_check_bool(d.get("groq", True), "enrich.groq", where),
+                        light_status=_check_bool(d.get("light_status", False),
+                                                 "enrich.light_status", where))
 
 
 def _sampler(data, where):
@@ -1014,7 +1015,7 @@ def _sampler(data, where):
         raise ConfigError(f"{where}: sampler loiter_frames must be <= max_frames "
                           "(the group never samples more frames than that)")
     return SamplerConfig(
-        enabled=bool(d.get("enabled", False)),
+        enabled=_check_bool(d.get("enabled", False), "sampler.enabled", where),
         interval=interval,
         max_frames=max_frames,
         group_gap=group_gap,
@@ -1660,7 +1661,9 @@ def _crop_options(data, where):
     """Validate the crop_* options; returns CameraConfig kwargs."""
     # Without a crop to spend it on, a native grab is pure cost — several seconds per frame
     # on a slow Pi — and nothing would ever use the detail.
-    if bool(data.get("crop_from_native", False)) and not bool(data.get("crop_to_subject", False)):
+    crop_from_native = _check_bool(data.get("crop_from_native", False), "crop_from_native", where)
+    crop_to_subject = _check_bool(data.get("crop_to_subject", False), "crop_to_subject", where)
+    if crop_from_native and not crop_to_subject:
         raise ConfigError(f"{where}: crop_from_native requires crop_to_subject: true")
     try:
         crop_min_frac = float(data.get("crop_min_frac", 0.22))
@@ -1760,7 +1763,7 @@ def _hub_options(data, detection, rotate, where):
             # scene sideways. Refuse rather than pretend.
             raise ConfigError(f"{where}: 'rotate' is not supported with detection source "
                               f"'hubpoll' (frames come from go2rtc)")
-        if bool(data.get("crop_from_native", False)):
+        if _check_bool(data.get("crop_from_native", False), "crop_from_native", where):
             # Neither frame path carries a native original to crop from — the hub clip and
             # the sidecar both deliver one finished JPEG — so the flag would cost the crop
             # its detail while buying nothing.
@@ -1893,7 +1896,7 @@ def _camera(data, index):
     snapshot_source = data.get("snapshot_source", "sd")
     if snapshot_source not in ("sd", "recording"):
         raise ConfigError(f"{where}: 'snapshot_source' must be 'sd' or 'recording'")
-    if snapshot_source == "recording" and not bool(data.get("sd_snapshot", False)):
+    if snapshot_source == "recording" and not _check_bool(data.get("sd_snapshot", False), "sd_snapshot", where):
         raise ConfigError(f"{where}: snapshot_source 'recording' requires sd_snapshot: true")
     crop = _crop_options(data, where)
     detection = _detection(data.get("detection"), where)
@@ -1958,12 +1961,12 @@ def _camera(data, index):
         rtsp_keyframes_only=rtsp_keyframes_only,
         reolink_triggers=reolink_triggers,
         rotate=rotate,
-        sd_snapshot=bool(data.get("sd_snapshot", False)),
+        sd_snapshot=_check_bool(data.get("sd_snapshot", False), "sd_snapshot", where),
         sd_span_cap=int(data["sd_span_cap"]) if data.get("sd_span_cap") is not None else None,
-        sd_motion=bool(data.get("sd_motion", False)),
+        sd_motion=_check_bool(data.get("sd_motion", False), "sd_motion", where),
         telegram_alerts=_check_bool(data.get("telegram_alerts", True), "telegram_alerts", where),
         outage_notices=_check_bool(data.get("outage_notices", True), "outage_notices", where),
-        privacy_notice=bool(data.get("privacy_notice", False)),
+        privacy_notice=_check_bool(data.get("privacy_notice", False), "privacy_notice", where),
         detection_notice=_check_bool(data.get("detection_notice", False),
                                      "detection_notice", where),
         app_notifications_notice=_check_bool(data.get("app_notifications_notice", False),
@@ -1978,8 +1981,8 @@ def _camera(data, index):
         quiet_hours=quiet_hours,
         night_vision=night_vision,
         snapshot_source=snapshot_source,
-        crop_to_subject=bool(data.get("crop_to_subject", False)),
-        crop_from_native=bool(data.get("crop_from_native", False)),
+        crop_to_subject=_check_bool(data.get("crop_to_subject", False), "crop_to_subject", where),
+        crop_from_native=_check_bool(data.get("crop_from_native", False), "crop_from_native", where),
         **crop,
         event_profile=event_profile,
         lens_pick_stream=lens_pick_stream,
