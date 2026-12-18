@@ -709,9 +709,20 @@ def photo_caption(entry):
     return f"{entry.get('verdict', 'hold')} {entry.get('camera', 'cam')} {score} {when}"
 
 
+SCORER_BASELINE_MAX_AGE = 36 * 3600
+
+
 def _scorer_baseline(review_dir):
+    """Counters saved by the last digest that saw the scorer, or None when too old.
+
+    The file is only rewritten while the scorer is reachable, so after an outage it can
+    be days old; a delta against it would span far more than the "24h" it is labelled.
+    """
     try:
-        with open(os.path.join(review_dir, SCORER_BASELINE_NAME), encoding="utf-8") as f:
+        path = os.path.join(review_dir, SCORER_BASELINE_NAME)
+        if time.time() - os.path.getmtime(path) > SCORER_BASELINE_MAX_AGE:
+            return None
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         return int(data["requests"]), int(data["failed"])
     except (OSError, ValueError, TypeError, KeyError):

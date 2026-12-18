@@ -729,6 +729,16 @@ def test_scorer_daily_delta():
     assert reviewdigest.scorer_daily_delta(s, (5000, 10)) is s  # counters reset
 
 
+def test_scorer_baseline_older_than_a_day_and_a_half_is_not_used(tmp_path):
+    # A baseline kept through a multi-day scorer outage must not be shown as "24h".
+    path = tmp_path / reviewdigest.SCORER_BASELINE_NAME
+    path.write_text('{"requests": 100, "failed": 1}')
+    assert reviewdigest._scorer_baseline(str(tmp_path)) == (100, 1)
+    old = time.time() - 3 * 86400
+    os.utime(path, (old, old))
+    assert reviewdigest._scorer_baseline(str(tmp_path)) is None
+
+
 def _fleet_with_logs(logs):
     return reviewdigest.fleet_lines({
         "cameras": {"front": {"reachable": True, "events": True}},
