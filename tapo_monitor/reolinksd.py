@@ -88,8 +88,9 @@ async def _download(host, user, password, begin, end, *, host_factory=None,
             media.decode_chunk(chunk, final=False)
         media.decode_chunk(b"", final=True)
     finally:
+        # Host.logout, not only baichuan: the constructor opened an HTTP session too.
         try:
-            await bc.logout()
+            await api.logout()
         except Exception:  # noqa: BLE001 - best-effort logout
             log.debug("reolink sd: logout failed", exc_info=True)
     return media

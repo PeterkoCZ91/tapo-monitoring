@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- A Reolink SD clip download (`clip_source: reolink_sd`) closes its HTTP session; every download logged `Unclosed client session`.
+
+## [0.16.5] - 2026-12-20
+
+Tested with pytapo 3.4.45.
+
 ### Added
 - `separate_vehicle_cooldown` (per camera, opt-in): person and vehicle alerts no longer block each other's wall-clock cooldown (contributed in PR 23).
 - Stricter configuration checks (each used to load silently and misbehave): a repeated YAML key is refused with its line; `detection.sources` needs one of `getevents`, `hubpoll`, `lastalarm`, `reolink` or `batterywake` (`onvif` and `motion` raise no events on their own); `scorer.timeout` and `rtsp_timeout` must be at least 1 second; the `location` block is range-checked and a latitude or longitude of 0 counts as set; a camera with `night_only: true` and `schedule: always_day` is refused; `hosts` is refused as a camera key; quoted booleans such as `"false"` are refused instead of reading as true; several integer options now have documented ranges (`person_sensitivity` 0-100, `rtsp_port` 1-65535, `scorer.tiles` 1-8, and others); type mistakes in a config are reported as a config error naming the place, and `check` shows a YAML syntax error instead of a traceback. **Check your config with `tapo-monitor check` before upgrading.**

@@ -1,5 +1,6 @@
 """Reolink SD clip: window, frame rate, remux argv and the fetch with fakes."""
 
+import asyncio
 import os
 from datetime import datetime
 from types import SimpleNamespace
@@ -80,3 +81,32 @@ def test_fetch_failures_return_none(tmp_path):
     # remux that writes nothing
     assert reolinksd.fetch_sd_clip(cam, 1, str(tmp_path), 2, 30,
                                    download=_fake_download(_media()), run=run) == (None, None)
+
+
+def test_download_closes_the_whole_host_not_only_baichuan():
+    """``Host()`` opens an HTTP session in its constructor; only ``Host.logout`` closes it."""
+    calls = []
+
+    class FakeBaichuan:
+        async def login(self):
+            calls.append("login")
+
+        async def logout(self):
+            calls.append("baichuan.logout")
+
+        async def _download_recording(self, *args):
+            yield b"x"
+
+    class FakeHost:
+        def __init__(self, *args):
+            self.baichuan = FakeBaichuan()
+            self._uid = {}
+
+        async def logout(self):
+            calls.append("host.logout")
+
+    media = SimpleNamespace(decode_chunk=lambda chunk, final: None)
+    asyncio.run(reolinksd._download(
+        "203.0.113.10", "u", "p", None, None,
+        host_factory=FakeHost, stream_factory=lambda: media))
+    assert calls == ["login", "host.logout"]
