@@ -233,7 +233,7 @@ Devices and network:
 **Why it matters.** The monitor depends on unofficial camera APIs; a library or firmware
 release can change behaviour without warning.
 
-**Current state.** A weekly workflow opens an issue when PyPI has a newer release than
+**Current state.** A daily workflow runs the test suite against a newer release and opens an issue when PyPI has a newer release than
 `.github/tested-versions.txt`, which lists every camera library (pytapo, onvif-zeep,
 reolink-aio); a release is soaked on real cameras before the line is bumped. The
 [local API reference](tapo-local-api.md) is published (was 10.7); it records the tracker
@@ -249,8 +249,11 @@ moving after a verified OFF (was 10.15).
 - [ ] Add the C120, C110 and D130 reports as model fixtures only once their event bits are
   confirmed against the app; none has a built-in profile yet and only the D130 report
   carries events.
-- [ ] Camera firmware watch: notice when a camera's firmware version changes, say so in
-  the digest, and re-run the camera report for that model so its fixture stays current.
+- [ ] Camera firmware watch: a changed version is logged and named in the digest (0.16.4);
+  still open is re-running the camera report for that model so its fixture stays current.
+- [x] Test a new camera library release without waiting for a person: check daily, run
+  the test suite against it in CI and report the result on the dependency issue. A real
+  camera soak still decides whether the tested version moves.
 - [ ] Add confirmed device findings to the local API reference as they land.
 - [x] Prove backup and restore of a host (see [operations](operations.md#back-up-and-restore-a-host)): back up `cameras.yaml` and the twin state, then
   restore onto a clean machine and confirm the same fingerprint, a passing `selfcheck` and the

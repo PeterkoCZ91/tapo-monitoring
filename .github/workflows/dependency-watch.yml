@@ -2,26 +2,73 @@ name: Dependency watch
 
 # pytapo is unpinned in pyproject.toml and the lock file is not tracked, so neither pip nor
 # Dependabot ever reports a new release: six went by unnoticed between 3.4.18 and 3.4.28.
-# Once a week this compares PyPI with .github/tested-versions.txt and keeps one open issue
-# per dependency while a newer release exists, closing it once the file catches up.
+# Once a day this compares PyPI with .github/tested-versions.txt and keeps one open issue
+# per dependency while a newer release exists, closing it once the file catches up. A newer
+# release is also installed and run against the test suite; the issue says how that went.
 on:
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
-  check:
+  # A release nobody here has seen runs its own code during install and tests, so this job
+  # gets no write permission and no token. It only hands a pass/fail word to the next one.
+  try:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      results: ${{ steps.run.outputs.results }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run the test suite against each newer release
+        id: run
+        run: |
+          set -uo pipefail
+          results=""
+          for spec in $(grep -Ev '^\s*(#|$)' .github/tested-versions.txt); do
+            name="${spec%%==*}"
+            tested="${spec#*==}"
+            latest="$(curl -fsS "https://pypi.org/pypi/${name}/json" | jq -r .info.version)" || continue
+            newest="$(printf '%s\n%s\n' "$tested" "$latest" | sort -V | tail -n1)"
+            if [ "$latest" = "$tested" ] || [ "$newest" = "$tested" ]; then
+              continue
+            fi
+            venv="$(mktemp -d)"
+            if python -m venv "$venv" \
+                && "$venv/bin/pip" install -q -e ".[dev,scorer,onvif,mqtt,reolink]" "${name}==${latest}" \
+                && "$venv/bin/pytest" -q; then
+              results="${results} ${name}==${latest}:passed"
+            else
+              results="${results} ${name}==${latest}:failed"
+            fi
+          done
+          echo "results=${results}" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: try
+    # The issue must appear even when the trial run broke.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v7
 
       - name: Compare tested versions with PyPI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULTS: ${{ needs.try.outputs.results }}
         run: |
           set -euo pipefail
           for spec in $(grep -Ev '^\s*(#|$)' .github/tested-versions.txt); do
@@ -40,9 +87,15 @@ jobs:
               continue
             fi
             echo "::warning::${name} ${latest} is out, tested is ${tested}"
-            body="$(printf '%s\n\n%s\n\n%s\n' \
+            case " ${RESULTS} " in
+              *" ${name}==${latest}:passed "*) trial="The test suite passes with ${latest}." ;;
+              *" ${name}==${latest}:failed "*) trial="**The test suite fails with ${latest}**, see the run log." ;;
+              *) trial="The test suite was not run with ${latest}." ;;
+            esac
+            body="$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
               "PyPI has **${name} ${latest}**; the fleet has been tested with **${tested}** (\`.github/tested-versions.txt\`)." \
               "Changes: https://pypi.org/project/${name}/#history" \
+              "$trial" \
               "Soak the new release on the fleet, then bump the line in \`.github/tested-versions.txt\`; the next run closes this issue.")"
             if [ -n "$issue" ]; then
               gh issue edit "$issue" --body "$body"
