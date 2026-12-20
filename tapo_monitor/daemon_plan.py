@@ -200,6 +200,8 @@ class CameraPlan:
     # Night-vision mode the twin expects, for its drift check only; never applied. None
     # = no expectation (explicit night_vision / software light_trigger in the config).
     night_vision_expect: str | None = None
+    # Dual-lens linkage state the twin expects; never applied.
+    lens_linkage: bool = True
 
 
 def plan_camera(cfg: CameraConfig, night: bool, rain_active: bool,
@@ -254,6 +256,7 @@ def plan_camera(cfg: CameraConfig, night: bool, rain_active: bool,
         night_vision_mode=plan_night_vision_mode(cfg, clock),
         firmware_auto_upgrade=cfg.firmware_auto_upgrade,
         night_vision_expect=expected_night_vision_mode(cfg, clock),
+        lens_linkage=cfg.lens_linkage,
     )
 
 

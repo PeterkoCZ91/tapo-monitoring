@@ -769,3 +769,35 @@ def test_the_notice_names_the_lens_that_is_off():
                                  send_text=lambda text: sent.append(text) or True)
     assert sent == ["🚫 camera 'front': motion detection is switched off on the pan/tilt "
                     "lens — that lens reports no events"]
+
+
+# ── lens_linkage: a linkage switched off on purpose ──────────────────────────
+
+def _linkage_drift(enabled, **overrides):
+    plan = daemon.plan_camera(
+        cfg_mod.load_camera_config(c545d_camera(role="static", **overrides)), True, False)
+    snap = capabilities.collect_snapshot(C545DClient(), channels=(1, 2))
+    snap["groups"]["dual_cam"]["linkage"]["value"] = {
+        "dual_cam_linkage": {"linkage_state": {"enabled": enabled, "linkage_type": 0}}}
+    evaluation = twin.evaluate_snapshot("front", plan, snap)
+    return {r["path"] for r in twin.alertable_results(evaluation)}
+
+
+def test_lens_linkage_false_expects_the_linkage_off():
+    assert "dual_cam.linkage.enabled" not in _linkage_drift("off", lens_linkage=False)
+    assert "dual_cam.linkage.enabled" in _linkage_drift("on", lens_linkage=False)
+
+
+def test_lens_linkage_defaults_to_expecting_it_on():
+    assert cfg_mod.load_camera_config(c545d_camera()).lens_linkage is True
+    assert "dual_cam.linkage.enabled" in _linkage_drift("off")
+
+
+def test_lens_linkage_rejects_a_quoted_boolean():
+    with pytest.raises(cfg_mod.ConfigError, match="'lens_linkage' must be true or false"):
+        cfg_mod.load_camera_config(c545d_camera(lens_linkage="false"))
+
+
+def test_lens_linkage_false_needs_a_pan_tilt_profile():
+    with pytest.raises(cfg_mod.ConfigError, match="pan/tilt lens"):
+        cfg_mod.load_camera_config(c545d_camera(event_profile="default", lens_linkage=False))

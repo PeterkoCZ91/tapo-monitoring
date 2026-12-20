@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- `lens_linkage: false` (dual-lens cameras, opt-in): say that the lens linkage is off on purpose, so the digital twin no longer reports it as drift.
+
 ### Fixed
 - A Reolink SD clip download (`clip_source: reolink_sd`) closes its HTTP session; every download logged `Unclosed client session`.
 

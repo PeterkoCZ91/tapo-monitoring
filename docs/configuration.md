@@ -446,6 +446,7 @@ event_profile: c545d       # default: "default"
 rtsp_stream: stream2       # wide lens, 1280x720: the fast live grab
 lens_pick_stream: stream7  # optional, default unset: also grab the pan/tilt lens
 lens_album: true           # optional, default false: send both lens frames as an album
+lens_linkage: false        # optional, default true: you switched the lens linkage off
 sampler:
   enabled: true
   stream: stream6          # follow-up grabs from the pan/tilt lens
@@ -462,7 +463,9 @@ every camera had before. `c545d`:
 - knows channel 2 is a pan/tilt lens the firmware moves itself (dual-cam linkage): an
   event on it keeps the scheduled preset recall and the pan-limit guard off the lens for
   180 s after the event ends, whether auto-track is on or not;
-- makes the digital twin read both lenses (`chn_id`) and the linkage state;
+- makes the digital twin read both lenses (`chn_id`) and the linkage state. The linkage is
+  expected on; with `lens_linkage: false` (you switched it off so the pan/tilt lens stays
+  put) it is expected off and switching it back on is reported. The daemon never writes it;
 - makes the self-heal work per lens. A setter sent without `chn_id` reaches the wide lens
   only, so each control pass reads motion, person and vehicle detection of both lenses
   (three getter calls with `chn_id: [1, 2]`) and writes only to a lens that drifted:

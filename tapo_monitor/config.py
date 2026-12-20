@@ -521,6 +521,9 @@ class CameraConfig:
     coordinator: CoordinatorConfig = field(default_factory=CoordinatorConfig)
     pan_limit: PanLimitConfig = field(default_factory=PanLimitConfig)
     light_trigger: LightTriggerConfig = field(default_factory=LightTriggerConfig)
+    # Dual-lens cameras: False = the lens linkage was switched off on purpose, so the
+    # twin expects it off. Drift check only; the daemon never writes the setting.
+    lens_linkage: bool = True
     ldc: bool | None = None
     tamper_detection: bool | None = None
     tamper_sensitivity: str | None = None
@@ -1861,7 +1864,11 @@ def _check_zone_lenses(scorer, event_profile, where):
 
 
 def _lens_options(data, scorer, event_profile, where):
-    """Validate lens_pick_stream / lens_album."""
+    """Validate lens_pick_stream / lens_album / lens_linkage."""
+    lens_linkage = _check_bool(data.get("lens_linkage", True), "lens_linkage", where)
+    if not lens_linkage and event_detection.event_profile(event_profile).pt_channel is None:
+        raise ConfigError(f"{where}: 'lens_linkage' needs an event_profile with a "
+                          f"pan/tilt lens (e.g. c545d)")
     lens_pick_stream = data.get("lens_pick_stream")
     if lens_pick_stream is not None:
         if not isinstance(lens_pick_stream, str) or not lens_pick_stream.strip():
@@ -1883,7 +1890,7 @@ def _lens_options(data, scorer, event_profile, where):
     if lens_album and lens_pick_stream is None:
         raise ConfigError(f"{where}: 'lens_album' requires lens_pick_stream "
                           f"(the album is made of the two grabbed lens frames)")
-    return lens_pick_stream, lens_album
+    return lens_pick_stream, lens_album, lens_linkage
 
 
 _CAMERA_SECTIONS = ("sampler", "scorer", "weather", "tracking", "enrich", "pan_limit",
@@ -1996,7 +2003,7 @@ def _camera_body(data, index):
                     "(%s); use role: static or keep it on a single preset, or the zones will "
                     "not match the picture", where,
                     "role is not static" if role != "static" else "pan_limit is enabled")
-    lens_pick_stream, lens_album = _lens_options(data, scorer, event_profile, where)
+    lens_pick_stream, lens_album, lens_linkage = _lens_options(data, scorer, event_profile, where)
     return CameraConfig(
         name=name,
         host=host,
@@ -2050,6 +2057,7 @@ def _camera_body(data, index):
         event_profile=event_profile,
         lens_pick_stream=lens_pick_stream,
         lens_album=lens_album,
+        lens_linkage=lens_linkage,
         hub_host=data.get("hub_host"),
         hub_device_id=data.get("hub_device_id"),
         hub_device_mac=data.get("hub_device_mac"),

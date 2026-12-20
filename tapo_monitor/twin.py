@@ -127,7 +127,8 @@ def evaluate_snapshot(camera_name, plan, snapshot):
         desired["light.night_vision.mode"] = expected_mode
         actual["light.night_vision.mode"] = night_vision_mode(snapshot)
         severities["light.night_vision.mode"] = "warning"
-    _dual_lens_paths(snapshot, desired, actual, severities)
+    _dual_lens_paths(snapshot, desired, actual, severities,
+                     linkage_expected=getattr(plan, "lens_linkage", True))
     report = drift.evaluate_drift(
         desired, actual, severities=severities, scope=str(camera_name)
     )
@@ -226,13 +227,14 @@ def state_changes(previous, current, *, at):
     return tuple(changes)
 
 
-def _dual_lens_paths(snapshot, desired, actual, severities):
+def _dual_lens_paths(snapshot, desired, actual, severities, *, linkage_expected=True):
     """Add the multi-lens drift paths when the snapshot read them. Mutates the dicts.
 
     Only a snapshot taken with lens channels (see ``capabilities.collect_snapshot``) has
     the ``dual_cam`` / ``detection_chn`` groups, so a single-lens camera's evaluation is
     unchanged. The firmware lens linkage is what points the pan/tilt lens at a person;
-    switched off, that lens just sits there, which is worth a warning. AI person
+    switched off, that lens just sits there, which is worth a warning unless the
+    config says so (``linkage_expected`` False). AI person
     detection is read per lens because a setter without ``chn_id`` reaches channel 1
     only, so the pan/tilt lens can lose it unseen.
     """
@@ -245,7 +247,7 @@ def _dual_lens_paths(snapshot, desired, actual, severities):
             inner = linkage.get("dual_cam_linkage", linkage)
             if isinstance(inner, Mapping):
                 linkage = inner.get("linkage_state", inner)
-        desired["dual_cam.linkage.enabled"] = True
+        desired["dual_cam.linkage.enabled"] = bool(linkage_expected)
         actual["dual_cam.linkage.enabled"] = _enabled(linkage)
         severities["dual_cam.linkage.enabled"] = "warning"
     if "detection_chn" in groups:
