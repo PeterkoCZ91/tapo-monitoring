@@ -1,6 +1,6 @@
 # The newest release of each dependency this repo is tested against. The weekly
 # dependency-watch workflow opens an issue when PyPI has something newer than this.
 # Bump a line once the new release has soaked on the fleet, not before.
-pytapo==3.4.28
+pytapo==3.4.45
 onvif-zeep==0.2.12
 reolink-aio==0.23.1

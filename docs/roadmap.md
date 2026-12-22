@@ -39,7 +39,7 @@ private operator notes.
 
 ## Where it stands
 
-The latest release is **0.16.4** (2026-12-16); 0.15 was never published and its changes are in 0.16.0. Details per version are in the
+The latest release is **0.16.6** (2026-12-22); 0.15 and 0.16.5 were never published and their changes are in 0.16.0 and 0.16.6. Details per version are in the
 [changelog](../CHANGELOG.md).
 
 | Capability | State |
@@ -165,6 +165,11 @@ stops the lens at once on uncommanded motion and adds opt-in
 
 Endstops (was 10.15):
 
+- [ ] Recall mode leaves a blind gap: on one night the tracker drove past the limit to a
+  nearby wall, the infrared reflection blinded the camera, and the recall came about 30 s
+  later (`hold_grace` 20 s plus the poll). A trial with `hold_grace: 5` on that camera
+  runs; check the time from leaving the span to the recall, and whether the earlier recall
+  breaks tracking too often.
 - [ ] Test at night whether also switching smart tracking off stops the motor after a
   verified OFF, then soak the local candidate in stop mode.
 - [ ] Explain the observed limit crossings from natural episodes (a Stop acknowledgement

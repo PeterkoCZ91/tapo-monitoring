@@ -4,22 +4,19 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
-### Added
-- `lens_linkage: false` (dual-lens cameras, opt-in): say that the lens linkage is off on purpose, so the digital twin no longer reports it as drift.
+## [0.16.6] - 2026-12-22
 
-### Changed
-- The dependency watch runs daily and runs the test suite against a newer camera library, reporting the result on the issue.
-
-### Fixed
-- A Reolink SD clip download (`clip_source: reolink_sd`) closes its HTTP session; every download logged `Unclosed client session`.
-
-## [0.16.5] - 2026-12-20
+0.16.5 was not published; its changes are here.
 
 Tested with pytapo 3.4.45.
 
 ### Added
 - `separate_vehicle_cooldown` (per camera, opt-in): person and vehicle alerts no longer block each other's wall-clock cooldown (contributed in PR 23).
 - Stricter configuration checks (each used to load silently and misbehave): a repeated YAML key is refused with its line; `detection.sources` needs one of `getevents`, `hubpoll`, `lastalarm`, `reolink` or `batterywake` (`onvif` and `motion` raise no events on their own); `scorer.timeout` and `rtsp_timeout` must be at least 1 second; the `location` block is range-checked and a latitude or longitude of 0 counts as set; a camera with `night_only: true` and `schedule: always_day` is refused; `hosts` is refused as a camera key; quoted booleans such as `"false"` are refused instead of reading as true; several integer options now have documented ranges (`person_sensitivity` 0-100, `rtsp_port` 1-65535, `scorer.tiles` 1-8, and others); type mistakes in a config are reported as a config error naming the place, and `check` shows a YAML syntax error instead of a traceback. **Check your config with `tapo-monitor check` before upgrading.**
+- `lens_linkage: false` (dual-lens cameras, opt-in): say that the lens linkage is off on purpose, so the digital twin no longer reports it as drift.
+
+### Changed
+- The dependency watch runs daily and runs the test suite against a newer camera library, reporting the result on the issue.
 
 ### Fixed
 - The white lamp daylight veto and the detector benchmark manifest passed a host-local time to the sun calculation; both now use aware UTC (contributed in PR 22).
@@ -30,6 +27,7 @@ Tested with pytapo 3.4.45.
 - Telegram text messages get the same unconfirmed and `retry_after` handling as photos; captions are cut to Telegram's 1024-character limit; a missing snapshot directory returns no frame instead of raising; a clock stepped backwards no longer blocks alerts.
 - A recording follow-up window that ends near a segment end continues into the next segment; the outbox no longer stores a score for a replaced frame; an unreadable camera time correction is logged.
 - A vehicle with no listed boxes no longer passes the alert-zone filter; the person box follows a kept person when scores tie after an ignore zone; the digest ignores a scorer baseline older than a day and a half; the ensemble veto cap cannot go negative.
+- A Reolink SD clip download (`clip_source: reolink_sd`) closes its HTTP session; every download logged `Unclosed client session`.
 
 ## [0.16.4] - 2026-12-16
 

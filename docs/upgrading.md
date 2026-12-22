@@ -1,3 +1,30 @@
+# Upgrading to 0.16.6
+
+**Check your config with the new version before restarting:** `tapo-monitor check <config>`.
+Some mistakes that used to load silently are now refused, and the monitor will not start on
+such a config.
+
+- A YAML key repeated in one mapping (the last one used to win).
+- `detection.sources` without one of `getevents`, `hubpoll`, `lastalarm`, `reolink` or
+  `batterywake`; `onvif` and `motion` raise no events on their own.
+- `scorer.timeout` or `rtsp_timeout` below 1 second.
+- A `location` block with an out-of-range latitude or longitude, or an unknown time zone.
+- `night_only: true` together with `schedule: always_day`.
+- `hosts` as a camera key (list the addresses under `host`).
+- A quoted boolean such as `"false"` (it used to read as true).
+- An integer option outside its range or with a fraction, such as `person_sensitivity`
+  outside 0-100, `rtsp_port` outside 1-65535 or `scorer.tiles` outside 1-8.
+- A wrong type in a known key of the `telegram`, `groq` or `faces` block.
+
+Behaviour that changes without a setting:
+
+- A latitude or longitude of 0 now counts as set.
+- A `precip_threshold` of 0 means any rain; it used to mean always wet.
+
+The new settings, `separate_vehicle_cooldown` and `lens_linkage`, change nothing unless set.
+(0.16.5 was not published; upgrading from it or from 0.16.4 is covered here.) See the
+[configuration reference](configuration.md).
+
 # Upgrading to 0.16.4
 
 No action is needed when coming from 0.16.3: install the new package and restart. Everything
