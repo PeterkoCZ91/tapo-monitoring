@@ -2157,7 +2157,7 @@ _PASS_THROUGH_KEYS = {
     "telegram": {"token_env": str, "chat_id_env": str},
     "groq": {"api_key_env": str, "base_url": str, "model": str, "prompt": str,
              "max_tokens": int, "timeout": int, "json_mode": bool},
-    "faces": {"names_env": str, "ignore_known": bool},
+    "faces": {"names_env": str, "ignore_known": bool, "from_camera": bool},
 }
 
 

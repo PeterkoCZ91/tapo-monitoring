@@ -36,6 +36,7 @@ from . import (
     detection,
     dnsfix,
     enrich,
+    facegallery,
     health,
     incident_archive,
     ledger,
@@ -673,6 +674,12 @@ class MonitorState:
     retention_maintenance: sentlog.RetentionMaintenance | None = None
     pending_sd: list = field(default_factory=list)
     lastalarm_clients: dict = field(default_factory=dict)   # camera -> alarminfo.LastAlarmClient
+    # faces.from_camera: camera -> {face_id: name}, when each is read again, and the
+    # names_env mapping that overrides them (captured on the first read).
+    face_gallery: dict = field(default_factory=dict)
+    face_gallery_due: dict = field(default_factory=dict)
+    face_env_names: dict | None = None
+    face_gallery_failed: set = field(default_factory=set)   # warned, not yet read again
     groups: dict = field(default_factory=dict)
     scene_coordinator: scene.SceneCoordinator = field(default_factory=scene.SceneCoordinator)
     pan_guard: dict = field(default_factory=dict)   # per-camera ONVIF pan-limit state
@@ -1694,6 +1701,7 @@ def loop_step(app: AppConfig, cam_clients, state: MonitorState, *, now, secrets,
         if isinstance(plans, Mapping):
             state.desired_plans.update(plans)
         watchdog(app, cam_clients, state, now=now, secrets=secrets, night=night)
+        facegallery.refresh(app, cam_clients, state, now=now, secrets=secrets)
         inspect(app, cam_clients, state, now=now, secrets=secrets)
         privacy_notice(app, state, secrets=secrets)
         detection_notice(app, state, secrets=secrets, now=now)

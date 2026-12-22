@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- `faces.from_camera` (opt-in): face names are read from the camera's own gallery once an hour, so a face named in the Tapo app is named in alerts without editing `names_env`.
+
 ## [0.16.6] - 2026-12-22
 
 0.16.5 was not published; its changes are here.

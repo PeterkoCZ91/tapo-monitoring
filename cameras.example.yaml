@@ -24,6 +24,7 @@ groq:
 # "face_id:name,face_id:name"; recognized-but-unlisted faces show as "unknown face".
 faces:
   names_env: FACE_ID_NAMES
+  # from_camera: true   # also take the names given to faces in the Tapo app
 
 # Alert rate-limiting and the camera-down / daemon-stall watchdogs.
 alerts:

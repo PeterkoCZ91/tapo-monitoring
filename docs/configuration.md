@@ -119,6 +119,15 @@ faces:
 `FACE_ID_NAMES` contains a comma-separated local mapping such as
 `camera-id:label,camera-id:label`. Do not place that value in YAML, logs or the repository.
 
+With `from_camera: true` (default `false`) the names come from the camera's own face gallery:
+name a face in the Tapo app and alerts use that name. The gallery is read once an hour per
+camera (read-only), so a new name can take an hour to show. Entries of `names_env` win over
+the gallery, unnamed faces stay unknown, and with `ignore_known: true` a person named in the
+app is quieted like one listed by hand. Battery, hub and Reolink cameras are not asked; a
+camera that refuses the read as unauthorised is not asked again until restart. Tried on a
+C560WS 1.2.4. Names
+used this way appear in captions and in the daemon's log, like those of `names_env`.
+
 ### Alerts and cadence
 
 ```yaml
