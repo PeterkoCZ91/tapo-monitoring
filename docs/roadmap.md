@@ -39,7 +39,7 @@ private operator notes.
 
 ## Where it stands
 
-The latest release is **0.16.6** (2026-12-22); 0.15 and 0.16.5 were never published and their changes are in 0.16.0 and 0.16.6. Details per version are in the
+The latest release is **0.16.7** (2026-12-24); 0.15 and 0.16.5 were never published and their changes are in 0.16.0 and 0.16.6. Details per version are in the
 [changelog](../CHANGELOG.md).
 
 | Capability | State |
