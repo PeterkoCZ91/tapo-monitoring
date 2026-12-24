@@ -66,6 +66,7 @@ The latest release is **0.16.7** (2026-12-24); 0.15 and 0.16.5 were never publis
 | Minimum person size (`min_person_height`): a live person frame smaller than a fraction of the frame height is deferred to the SD follow-up; `min_person_height_fallback` sends the best small frame instead of nothing | Released in 0.16.3; off by default. The first soak at a high threshold deferred nothing in two days (very few person alerts), so the threshold is still being measured on more alerts |
 | White lamp `light_trigger.cancel_on_drop` (switch the lamp off again when the scorer finds nobody) | Released opt-in in 0.16.4 after a soak on one site with three software lamps; not accepted, not yet confirmed on a real night activation |
 | Daily review digest to the log only (`TAPO_REVIEW_DIGEST_LOG_ONLY`) | Released opt-in in 0.16.0 |
+| Face names from the camera's own gallery (`faces.from_camera`) | Released opt-in in 0.16.7; the gallery is read once an hour per camera, read-only, and `names_env` wins over it. Tried on one C560WS (firmware 1.2.4); not accepted |
 | Tapo C100 4.0 | Documented in 0.16.0 ([notes](c100.md)); ran overnight in the daemon with Telegram alerts |
 
 ## Themes
@@ -259,6 +260,10 @@ moving after a verified OFF (was 10.15).
 - [x] Test a new camera library release without waiting for a person: check daily, run
   the test suite against it in CI and report the result on the dependency issue. A real
   camera soak still decides whether the tested version moves.
+- [x] Face names without hand-editing `names_env`: opt-in `faces.from_camera` (0.16.7) reads the
+  names from the camera's gallery hourly; `names_env` entries take precedence.
+- [ ] Face gallery names: confirm on a second camera model and firmware, and read the first
+  week of logs for refused reads and name changes before recommending it.
 - [ ] Add confirmed device findings to the local API reference as they land.
 - [x] Prove backup and restore of a host (see [operations](operations.md#back-up-and-restore-a-host)): back up `cameras.yaml` and the twin state, then
   restore onto a clean machine and confirm the same fingerprint, a passing `selfcheck` and the
@@ -302,7 +307,7 @@ Out of production until evidence repeats ([details](roadmap-history.md#research-
 1. Meaning of unknown `events_1` bits, from deliberate ground-truth triggers.
 2. ONVIF PullPoint as an event source (tested firmware sends mostly init messages).
 3. Exposure profiles and headlight compensation for sharper night subjects.
-4. Known/unknown-face alert policy with local mappings only (`learn-face` shipped).
+4. Known/unknown-face alert policy. Local names (`names_env`, `learn-face`) and, opt-in since 0.16.7, names read from the camera's face gallery (`faces.from_camera`) are shipped; a policy that treats unknown faces differently from known ones is still open.
 5. A capability manifest across models and firmware from anonymized
    `tapo-monitor report` submissions; TC46 tracking, lighting and SD still need checks.
 6. Standalone battery camera onboarding without a hub (paused). The `batterywake` detection source for an already onboarded doorbell shipped in 0.16.0.

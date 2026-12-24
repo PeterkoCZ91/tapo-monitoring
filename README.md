@@ -132,7 +132,7 @@ recorder and scorer can complement the daemon, but neither is required for the b
   is self-healed every control pass, and white floodlight activation duration scales down
   to polite 30 s pulses instead of the 5-minute firmware default.
 - **On-device face intelligence** — `learn-face` CLI helper captures on-device face enrollment
-  events, and `faces.ignore_known` quiets alerts for familiar household members.
+  events, and `faces.ignore_known` quiets alerts for familiar household members; with `faces.from_camera` the names come from the camera's face gallery.
 - **Reliable event media** — live RTSP first, then an event-time SD-card or local-recorder
   follow-up when the first frame misses the subject; the subject zoom can be cropped from
   a native-resolution grab so a distant figure stays legible. The follow-up photo can be

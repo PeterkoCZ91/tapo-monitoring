@@ -109,7 +109,7 @@ documented below as *available* but intentionally **not implemented** — see "A
   across the event window catch people who enter frame after the first live grab.
 - **AI description** — Groq vision model returns a short scene description for approved
   frames.
-- **Face-ID naming** — map stable `face_id`s to names locally.
+- **Face-ID naming** — map stable `face_id`s to names locally, or (opt-in) read them from the camera's face gallery.
 - **Telegram** — photo + caption plus operational alerts. Delivery is confirmed before
   cooldown/outage state advances; SD, sampler and recovery paths retry failed sends.
   The [persistent outbox](configuration.md#outbox-late-delivery-after-an-outage) is opt-in:

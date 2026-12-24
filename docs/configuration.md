@@ -82,7 +82,7 @@ instead of restarting the daemon in a tight loop.
 | `location` | Astral day/night and weather coordinates/timezone. | Empty: fixed fallback schedule; weather cannot query a location. |
 | `telegram` | Names of token and chat-ID environment variables. | Empty values make delivery unavailable. |
 | `groq` | Name of optional Groq API-key environment variable. | No key: captioning unavailable. |
-| `faces` | Name of a local face-ID-to-label mapping environment variable. | No face labels. |
+| `faces` | Name of a local face-ID-to-label mapping environment variable; optional `from_camera` reads names from the camera's gallery. | No face labels. |
 | `alerts` | Detection cooldown, outage threshold and event-API recovery. | 120 s cooldown, 900 s outage threshold, 300 s event-API alert. |
 | `loop` | Fast event and slow control cadence. | 4 s events, 60 s control. |
 | `observability` | Digital Twin and Shadow Auditor switches. | Entirely off. |
@@ -114,6 +114,8 @@ groq:
 
 faces:
   names_env: FACE_ID_NAMES
+  from_camera: false
+  ignore_known: false
 ```
 
 `FACE_ID_NAMES` contains a comma-separated local mapping such as
@@ -125,8 +127,7 @@ camera (read-only), so a new name can take an hour to show. Entries of `names_en
 the gallery, unnamed faces stay unknown, and with `ignore_known: true` a person named in the
 app is quieted like one listed by hand. Battery, hub and Reolink cameras are not asked; a
 camera that refuses the read as unauthorised is not asked again until restart. Tried on a
-C560WS 1.2.4. Names
-used this way appear in captions and in the daemon's log, like those of `names_env`.
+C560WS 1.2.4. Names used this way appear in captions and in the daemon's log, like those of `names_env`.
 
 ### Alerts and cadence
 
