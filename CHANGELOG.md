@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- `clip_source: reolink_sd` no longer falls back to the recorder when the camera labels its HEVC frames H.264 and the downloaded window starts in the middle of a group of pictures: the codec is read from the first parameter set in any frame, and the frames before it are dropped.
+- `clip_source: reolink_sd`: the recording start was read one UTC offset late (the camera stores its local clock as if it were UTC), which would have cut the clip from the wrong place once the SD path worked.
+
 ## [0.16.7] - 2026-12-24
 
 ### Added

@@ -20,7 +20,7 @@ import asyncio
 import logging
 import os
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import camera, logsafe
 from .config import resolve_camera_credentials
@@ -39,6 +39,27 @@ def window(start, pre_roll, seconds):
     """Naive local ``(begin, end)`` datetimes (the camera's clock) for an event. Pure."""
     begin = datetime.fromtimestamp(int(start) - int(pre_roll))
     return begin, begin + timedelta(seconds=int(pre_roll) + int(seconds))
+
+
+def sniff_codec(frames):
+    """``(codec, index)``: the codec named by the first parameter set in the frames, and the
+    index of the frame that carries it. ``(None, None)`` when no frame has one. Pure.
+
+    The library reads the codec from the first frame only. A window that starts in the
+    middle of a group of pictures has no parameter set there, so the camera's header label
+    (wrongly H264 on this camera) stands, although later frames are plain HEVC. HEVC VPS
+    and SPS (NAL types 32, 33) and H.264 SPS (type 7) cannot be mistaken for each other.
+    """
+    for i, frame in enumerate(frames):
+        pos = frame.find(b"\x00\x00\x01")
+        while pos != -1 and pos + 3 < len(frame):
+            nal = frame[pos + 3]
+            if (nal >> 1) & 0x3F in (32, 33) and not nal & 0x81:
+                return "h265", i
+            if nal & 0x1F == 7 and not nal & 0x80:
+                return "h264", i
+            pos = frame.find(b"\x00\x00\x01", pos + 3)
+    return None, None
 
 
 def frame_rate(frames, duration):
@@ -124,10 +145,23 @@ def fetch_sd_clip(cfg, start, out_dir, pre_roll, seconds, guard=None, *,
     if not frames:
         log.warning("clip %s: reolink SD returned no video", cfg.name)
         return None, None
-    codec = (getattr(media, "video_codec", None) or "").lower()
-    if codec and "265" not in codec and "hevc" not in codec:
-        log.warning("clip %s: reolink SD video is %s, only HEVC is remuxed", cfg.name, codec)
+    label = (getattr(media, "video_codec", None) or "").lower()
+    codec, first_key = sniff_codec(frames)
+    if codec is None and label and "265" not in label and "hevc" not in label:
+        log.warning("clip %s: reolink SD video is %s, only HEVC is remuxed", cfg.name, label)
         return None, None
+    if codec == "h264":
+        log.warning("clip %s: reolink SD video is h264, only HEVC is remuxed", cfg.name)
+        return None, None
+    if codec == "h265" and label and "265" not in label and "hevc" not in label:
+        log.info("clip %s: reolink SD frames are HEVC although the header says %s; "
+                 "%d leading frame(s) without a parameter set dropped",
+                 cfg.name, label, first_key)
+    fps_all = frame_rate(len(frames), getattr(media, "video_duration", 0.0))
+    skipped_s = 0
+    if first_key:
+        skipped_s = int(first_key / fps_all)
+        frames = frames[first_key:]
     hevc = os.path.join(out_dir, "sd.hevc")
     aac = os.path.join(out_dir, "sd.aac")
     dst = os.path.join(out_dir, "sd.mp4")
@@ -138,7 +172,7 @@ def fetch_sd_clip(cfg, start, out_dir, pre_roll, seconds, guard=None, *,
         if audio:
             with open(aac, "wb") as f:
                 f.write(b"".join(audio))
-        fps = frame_rate(len(frames), getattr(media, "video_duration", 0.0))
+        fps = fps_all
         run(remux_args(hevc, aac if audio else None, dst, fps), timeout=REMUX_TIMEOUT)
     except Exception as exc:  # noqa: BLE001
         log.warning("clip %s: reolink SD remux failed: %s", cfg.name, logsafe.describe(exc))
@@ -154,7 +188,11 @@ def fetch_sd_clip(cfg, start, out_dir, pre_roll, seconds, guard=None, *,
         return None, None
     started = getattr(media, "start_time", None)
     try:
-        window_start = int(started.timestamp()) if started else None
+        # The camera stores its local wall clock as if it were UTC and the library turns that
+        # into a local time, so the stamp is one UTC offset late. Read it back as the wall
+        # clock it is, then as local time (the window above is local time too).
+        window_start = (int(datetime.fromtimestamp(started.timestamp(), timezone.utc)
+                            .replace(tzinfo=None).timestamp()) + skipped_s) if started else None
     except (OverflowError, OSError, ValueError):
         window_start = None
     return dst, window_start
