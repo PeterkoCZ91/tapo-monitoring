@@ -170,6 +170,55 @@ def test_client_primes_ai_states_queues_pushes_and_closes():
     assert host.baichuan.unsubscribed and not c.alive
 
 
+class _SubChannelHost(_FakeHost):
+    """reolink-aio 0.24+: states keyed by (channel, sub channel), kind is the first argument."""
+
+    def ai_detected(self, kind, ch, sub_channel=None):
+        return self._ai_detection_states.get((ch, sub_channel), {}).get(kind, False)
+
+
+def test_client_reads_ai_states_keyed_by_channel_and_sub_channel():
+    host = _SubChannelHost()
+    c = _client(host).start(timeout=5)
+    try:
+        primed = {"people": False, "vehicle": False, "dog_cat": False}
+        assert host._ai_detection_states == {(0, None): primed, (1, None): primed}
+        host._ai_detection_states[(1, None)]["people"] = True
+        host.baichuan.callback()
+        (e,) = c.getEvents()
+        assert e["type"] == "person" and e["camera_ai"] == ["people"]
+    finally:
+        c.close()
+
+
+def test_a_push_parsed_by_the_installed_library_becomes_a_person_event():
+    # The fakes above copy the library's private layout; this one notices when it moves.
+    api_module = pytest.importorskip("reolink_aio.api")
+
+    async def nothing(*_a, **_k):
+        pass
+
+    def factory(*args):
+        api = api_module.Host(*args)
+        api._channels = [0]
+        bc = api.baichuan
+        bc.login = bc.subscribe_events = bc.unsubscribe_events = nothing
+        api.logout = nothing
+        return api
+
+    c = reolink.ReolinkClient("192.0.2.15", "u", "p", host_factory=factory,
+                              channels=(0,)).start(timeout=5)
+    try:
+        c._api.baichuan._parse_xml(33, (
+            "<body><AlarmEventList><AlarmEvent><channelId>0</channelId><status>MD</status>"
+            "<AItype>people</AItype></AlarmEvent></AlarmEventList></body>"))
+        c.push_state(c._read_state())
+        (e,) = c.getEvents()
+        assert e["type"] == "person" and e["camera_ai"] == ["people"]
+    finally:
+        c.close()
+
+
 def test_tele_lens_ai_or_motion_counts_as_the_cameras_event():
     # The RLC-81MA pushes its tele lens as channel 1; a person only it sees must trigger.
     host = _FakeHost()

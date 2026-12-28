@@ -1,7 +1,7 @@
 """Alert clip from a Reolink camera's SD card over Baichuan (TCP 9000), with its audio.
 
 A Reolink camera sends no audio over RTSP, but its SD recording has it. ``clip_source:
-reolink_sd`` downloads the event window from the card with ``reolink_aio`` (0.23 or newer,
+reolink_sd`` downloads the event window from the card with ``reolink_aio`` (0.23.1 or newer,
 which has the recording download), then remuxes the raw streams itself: the camera labels
 its frames H.264 although they are HEVC, so the library's own MP4 helpers fail. The video
 frames go to a raw ``.hevc`` file, the audio frames (already ADTS AAC) to a ``.aac`` file,

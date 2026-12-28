@@ -74,7 +74,7 @@ the clip, read the window from the card:
 
 The monitor downloads the window with its own short login (the event subscription is not
 touched), then remuxes the HEVC video and AAC audio and transcodes as usual. It needs
-`reolink-aio` 0.23 or newer, an SD card that records, and `ffmpeg`. Only HEVC cameras are
+`reolink-aio` 0.23.1 or newer, an SD card that records, and `ffmpeg`. Only HEVC cameras are
 supported. The camera's clock must match the monitor's (the window is requested in local
 time). The clip is due once the camera has closed the recording file; a failed read is
 retried once, then the `clip_url` recorder is tried when set.

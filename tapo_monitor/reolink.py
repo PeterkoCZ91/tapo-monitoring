@@ -14,6 +14,7 @@ where such a camera is configured.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import threading
 import time
@@ -175,15 +176,22 @@ class ReolinkClient:
         from reolink_aio.api import Host
         return Host(self.host, self._user, self._password)
 
+    def _by_sub_channel(self) -> bool:
+        """reolink-aio 0.24 keys AI states by ``(channel, sub_channel)`` and takes the
+        type first in ``ai_detected``; older releases key by channel and take it last."""
+        return "sub_channel" in inspect.signature(self._api.ai_detected).parameters
+
     def _read_state(self) -> dict:
         """One state for the camera: a type is on when it is on for any lens."""
         api = self._api
         state = {"motion": any(bool(api.motion_detected(ch)) for ch in self.channels)}
+        by_sub = self._by_sub_channel()
         for kind in AI_TYPES:
             on = False
             for ch in self.channels:
                 try:
-                    on = on or bool(api.ai_detected(ch, kind))
+                    args = (kind, ch) if by_sub else (ch, kind)
+                    on = on or bool(api.ai_detected(*args))
                 except Exception:  # noqa: BLE001 - an unsupported type is just absent
                     pass
             state[kind] = on
@@ -209,8 +217,10 @@ class ReolinkClient:
         bc = api.baichuan
         try:
             await bc.login()
+            by_sub = self._by_sub_channel()
             for ch in self.channels:
-                states = api._ai_detection_states.setdefault(ch, {})
+                key = (ch, None) if by_sub else ch
+                states = api._ai_detection_states.setdefault(key, {})
                 for kind in AI_TYPES:
                     states.setdefault(kind, False)
             bc.register_callback("tapo_monitor", lambda: self.push_state(self._read_state()),

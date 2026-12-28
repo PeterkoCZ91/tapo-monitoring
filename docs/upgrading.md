@@ -32,7 +32,7 @@ new is off unless set.
 
 - **New opt-ins:** `light_trigger.cancel_on_drop: drop` (optional `cancel_grace`) switches the
   white lamp off again when the scorer drops the incident; `clip_source: reolink_sd` reads a
-  Reolink alert clip from the SD card so it has sound (needs `reolink-aio` 0.23 or newer, HEVC
+  Reolink alert clip from the SD card so it has sound (needs `reolink-aio` 0.23.1 or newer, HEVC
   recordings only). A `,fresh=<seconds>` on a `host_watch.sh` `,health=` target also catches a
   frozen daemon. See the [configuration reference](configuration.md).
 - **No setting changed.** `daemon.py` and two other large modules were split; import paths
